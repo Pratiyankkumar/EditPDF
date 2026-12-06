@@ -1,3 +1,5 @@
+@import './styles/base.css';
+
 :root {
   --color-canvas: #eceef1;
   --color-surface: #ffffff;
@@ -13,23 +15,17 @@
   --radius: 8px;
   --toolbar-height: 56px;
 
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  font-size: 15px;
-  line-height: 1.5;
   color: var(--color-text);
   background: var(--color-canvas);
   -webkit-font-smoothing: antialiased;
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
+/* The editor's type is set here, not on the root, so that 1rem stays 16px for the type styles. */
 body {
-  margin: 0;
   min-height: 100vh;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
 }
 
 button,

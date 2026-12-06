@@ -1,0 +1,73 @@
+/* The page shown for an address that does not exist. It is plain HTML, with no script. */
+
+@import '../styles/base.css';
+
+body {
+  background: var(--page);
+  color: var(--ink);
+}
+
+.nf {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: var(--spacing-300);
+  text-align: center;
+}
+
+.nf :where(h1, p) {
+  margin: 0;
+}
+
+.nf-code {
+  color: var(--ink-muted);
+}
+
+.nf-title {
+  max-width: 680px;
+  margin-top: var(--spacing-100);
+  font: var(--heading-3);
+}
+
+.nf-lead {
+  max-width: 680px;
+  margin-top: var(--spacing-200);
+  color: var(--ink-muted);
+}
+
+.nf-button {
+  margin-top: var(--spacing-400);
+  padding: var(--spacing-75) var(--spacing-100);
+  border-radius: var(--radius-lg);
+  background: var(--accent);
+  color: var(--on-accent);
+  text-decoration: none;
+  transition:
+    background-color var(--duration-hover) var(--ease-out),
+    transform var(--duration-move) var(--ease-out);
+}
+
+.nf-button:hover {
+  background: var(--accent-hover);
+}
+
+.nf-button:active {
+  transform: scale(0.98);
+}
+
+.nf-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: var(--spacing-25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nf-button {
+    transition-property: background-color;
+  }
+
+  .nf-button:active {
+    transform: none;
+  }
+}

@@ -1,0 +1,116 @@
+/*
+ * The design system every page draws from. Sizes, spacing, radii and motion
+ * come from here and nowhere else, so the pages stay consistent.
+ */
+@import '@fontsource-variable/geist';
+
+:root {
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+
+  /* Colour */
+  --page: #ffffff;
+  --surface: #f5f5f5;
+  --ink: #0a0a0a;
+  --ink-muted: #5c5c5c;
+  --line: #e5e5e5;
+  --accent: #1f5fd1;
+  --accent-hover: #184cab;
+  --on-accent: #ffffff;
+
+  /* Spacing: the only distances used for padding, margins and gaps. */
+  --spacing-0: 0;
+  --spacing-25: 2px;
+  --spacing-50: 4px;
+  --spacing-75: 8px;
+  --spacing-100: 12px;
+  --spacing-200: 16px;
+  --spacing-300: 24px;
+  --spacing-400: 32px;
+  --spacing-500: 40px;
+  --spacing-600: 48px;
+  --spacing-700: 64px;
+  --spacing-800: 80px;
+  --spacing-900: 96px;
+
+  /* Corner radius */
+  --radius-sm: 4px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-full: 9999px;
+
+  /* Motion: things decelerate into place. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-hover: 300ms;
+  --duration-move: 500ms;
+  --duration-reveal: 700ms;
+
+  /* Text styles, as weight size/line-height. */
+  --heading-1: 600 3.75rem/1 var(--font-sans);
+  --heading-2: 600 3rem/1 var(--font-sans);
+  --heading-3: 600 2.25rem/2.5rem var(--font-sans);
+  --heading-4: 600 1.875rem/2.25rem var(--font-sans);
+  --heading-5: 600 1.5rem/2rem var(--font-sans);
+  --heading-6: 600 1.25rem/1.75rem var(--font-sans);
+  --title-1: 500 1.25rem/1.75rem var(--font-sans);
+  --title-2: 500 1.125rem/1.75rem var(--font-sans);
+  --title-3: 500 1rem/1.5rem var(--font-sans);
+  --title-4: 500 0.875rem/1.25rem var(--font-sans);
+  --title-5: 500 0.75rem/1rem var(--font-sans);
+  --body-1: 600 1rem/1.5rem var(--font-sans);
+  --body-2: 500 1rem/1.5rem var(--font-sans);
+  --body-3: 400 1rem/1.5rem var(--font-sans);
+  --body-4: 600 0.875rem/1.25rem var(--font-sans);
+  --body-5: 500 0.875rem/1.25rem var(--font-sans);
+  --body-6: 400 0.875rem/1.25rem var(--font-sans);
+  --button-lg: 600 1.125rem/1.75rem var(--font-sans);
+  --button-md: 600 1rem/1.5rem var(--font-sans);
+  --button-sm: 600 0.875rem/1.25rem var(--font-sans);
+  --button-xsm: 600 0.75rem/1rem var(--font-sans);
+  --caption-1: 500 0.875rem/1.25rem var(--font-sans);
+  --caption-2: 400 0.875rem/1.25rem var(--font-sans);
+  --caption-3: 600 0.75rem/1rem var(--font-sans);
+  --caption-4: 500 0.75rem/1rem var(--font-sans);
+  --caption-5: 400 0.75rem/1rem var(--font-sans);
+}
+
+/* Every piece of text uses one of these named styles. */
+.heading-1 { font: var(--heading-1); }
+.heading-2 { font: var(--heading-2); }
+.heading-3 { font: var(--heading-3); }
+.heading-4 { font: var(--heading-4); }
+.heading-5 { font: var(--heading-5); }
+.heading-6 { font: var(--heading-6); }
+.title-1 { font: var(--title-1); }
+.title-2 { font: var(--title-2); }
+.title-3 { font: var(--title-3); }
+.title-4 { font: var(--title-4); }
+.title-5 { font: var(--title-5); }
+.body-1 { font: var(--body-1); }
+.body-2 { font: var(--body-2); }
+.body-3 { font: var(--body-3); }
+.body-4 { font: var(--body-4); }
+.body-5 { font: var(--body-5); }
+.body-6 { font: var(--body-6); }
+.button-lg { font: var(--button-lg); }
+.button-md { font: var(--button-md); }
+.button-sm { font: var(--button-sm); }
+.button-xsm { font: var(--button-xsm); }
+.caption-1 { font: var(--caption-1); }
+.caption-2 { font: var(--caption-2); }
+.caption-3 { font: var(--caption-3); }
+.caption-4 { font: var(--caption-4); }
+.caption-5 { font: var(--caption-5); }
+
+/* Headings never leave one word alone on the last line; running text avoids it where it can. */
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li,
+summary {
+  text-wrap: pretty;
+}

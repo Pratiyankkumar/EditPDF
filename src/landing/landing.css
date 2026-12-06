@@ -1,0 +1,684 @@
+/*
+ * The landing page. Every distance, size, radius and timing comes from
+ * ../styles/tokens.css. Class names start with "lp-" so they can never
+ * collide with the editor's.
+ */
+
+.lp {
+  min-height: 100vh;
+  background: var(--page);
+  color: var(--ink);
+  font: var(--body-3);
+}
+
+/* Resets are written with :where() so that any class below can override them. */
+.lp :where(h1, h2, h3, p, ul, ol, figure) {
+  margin: 0;
+}
+
+.lp :where(ul, ol) {
+  padding: 0;
+  list-style: none;
+}
+
+.lp :where(a) {
+  color: inherit;
+  text-underline-offset: var(--spacing-50);
+}
+
+.lp :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: var(--spacing-25);
+}
+
+.lp-container {
+  width: 100%;
+  max-width: 1120px;
+  margin-inline: auto;
+  padding-inline: var(--spacing-300);
+}
+
+/* A link for keyboard users, hidden until it has focus. */
+.lp-skip {
+  position: fixed;
+  top: var(--spacing-200);
+  left: var(--spacing-200);
+  z-index: 60;
+  padding: var(--spacing-75) var(--spacing-100);
+  border-radius: var(--radius-lg);
+  background: var(--ink);
+  color: var(--page);
+  text-decoration: none;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(calc(-1 * var(--spacing-700)));
+  transition:
+    opacity var(--duration-hover) var(--ease-out),
+    transform var(--duration-move) var(--ease-out);
+}
+
+.lp-skip:focus {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+
+/* Buttons */
+
+.lp-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-75);
+  padding: var(--spacing-75) var(--spacing-100);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-hover) var(--ease-out),
+    border-color var(--duration-hover) var(--ease-out),
+    transform var(--duration-move) var(--ease-out);
+}
+
+.lp-button:active {
+  transform: scale(0.98);
+}
+
+.lp-button.is-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.lp-button.is-primary:hover {
+  background: var(--accent-hover);
+}
+
+.lp-button.is-secondary {
+  border-color: var(--line);
+  background: var(--page);
+  color: var(--ink);
+}
+
+.lp-button.is-secondary:hover {
+  background: var(--surface);
+}
+
+/* Navigation: a compact bar that floats clear of the top edge. */
+
+.lp-nav-shell {
+  position: fixed;
+  top: var(--spacing-200);
+  right: 0;
+  left: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: center;
+  padding-inline: var(--spacing-200);
+  pointer-events: none;
+}
+
+.lp-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-300);
+  padding: var(--spacing-75);
+  padding-left: var(--spacing-200);
+  border: 1px solid var(--line);
+  /* The buttons inside sit 8px from the edge, so their 8px corners nest in this 16px one. */
+  border-radius: var(--radius-2xl);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  pointer-events: auto;
+}
+
+.lp-nav-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-75);
+  margin-right: auto;
+  text-decoration: none;
+}
+
+.lp-nav-links {
+  display: none;
+  gap: var(--spacing-300);
+}
+
+.lp-nav-link {
+  color: var(--ink-muted);
+  text-decoration: none;
+  transition: color var(--duration-hover) var(--ease-out);
+}
+
+.lp-nav-link:hover {
+  color: var(--ink);
+}
+
+.lp-nav-toggle {
+  position: relative;
+  width: var(--spacing-500);
+  height: var(--spacing-500);
+  margin-left: calc(-1 * var(--spacing-200));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--duration-hover) var(--ease-out);
+}
+
+.lp-nav-toggle:hover {
+  background: var(--surface);
+}
+
+/* Two lines that turn into a cross. */
+.lp-nav-toggle-line {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 16px;
+  height: 2px;
+  margin: -1px 0 0 -8px;
+  border-radius: var(--radius-full);
+  background: var(--ink);
+  transition: transform var(--duration-move) var(--ease-out);
+}
+
+.lp-nav-toggle-line:first-child {
+  transform: translateY(-3px);
+}
+
+.lp-nav-toggle-line:last-child {
+  transform: translateY(3px);
+}
+
+.lp-nav-toggle.is-open .lp-nav-toggle-line:first-child {
+  transform: rotate(45deg);
+}
+
+.lp-nav-toggle.is-open .lp-nav-toggle-line:last-child {
+  transform: rotate(-45deg);
+}
+
+/* The menu on narrow screens: a panel the full height of the window. */
+.lp-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  padding: var(--spacing-900) var(--spacing-300) var(--spacing-300);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-hover) var(--ease-out);
+}
+
+.lp-menu.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.lp-menu-links {
+  display: grid;
+  gap: var(--spacing-300);
+}
+
+/* Links arrive one after another; the delay for each is set in Nav.tsx. */
+.lp-menu-links li {
+  opacity: 0;
+  transform: translateY(var(--spacing-300));
+  transition:
+    opacity var(--duration-move) var(--ease-out),
+    transform var(--duration-move) var(--ease-out);
+}
+
+.lp-menu.is-open .lp-menu-links li {
+  opacity: 1;
+  transform: none;
+}
+
+.lp-menu-link {
+  display: block;
+  text-decoration: none;
+}
+
+/* Hero */
+
+.lp main {
+  /* Clears the floating navigation. */
+  padding-top: var(--spacing-800);
+}
+
+.lp-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-block: var(--spacing-600) var(--spacing-700);
+  text-align: center;
+}
+
+.lp-hero-title {
+  max-width: 680px;
+  /* Room below the last line, so the tails of letters are not cut off by the text gradient. */
+  padding-bottom: var(--spacing-75);
+  background: linear-gradient(90deg, #000000, #666666);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font: var(--heading-4);
+}
+
+/* On a narrow screen the browser picks the line breaks, so no line is left with a single word. */
+.lp-hero-title br {
+  display: none;
+}
+
+.lp-hero-lead {
+  max-width: 680px;
+  margin-top: var(--spacing-200);
+  color: var(--ink-muted);
+  text-wrap: balance;
+}
+
+.lp-hero-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-200);
+  margin-top: var(--spacing-400);
+}
+
+.lp-hero-proof {
+  max-width: 680px;
+  color: var(--ink-muted);
+  text-wrap: balance;
+}
+
+/* The screenshot sits 8px inside its frame, so its 8px corners nest in the frame's 16px ones. */
+.lp-shot {
+  width: 100%;
+  max-width: 1040px;
+  margin-top: var(--spacing-700);
+  padding: var(--spacing-75);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-2xl);
+  background: var(--surface);
+}
+
+.lp-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+/* Tagline: words start muted and take their full colour as they are scrolled past. */
+
+.lp-tagline {
+  padding: var(--spacing-700) var(--spacing-300);
+}
+
+.lp-tagline-text {
+  max-width: 680px;
+  margin-inline: auto;
+  font: var(--heading-3);
+  text-align: center;
+}
+
+.lp-tagline-line {
+  display: block;
+  text-wrap: balance;
+}
+
+.lp-tagline-word {
+  opacity: 0.3;
+  transition: opacity var(--duration-move) var(--ease-out);
+}
+
+.lp-tagline-word.is-lit {
+  opacity: 1;
+}
+
+/* Sections */
+
+.lp-section {
+  padding-block: var(--spacing-700);
+  /* Keeps a section that is jumped to clear of the floating navigation. */
+  scroll-margin-top: var(--spacing-400);
+}
+
+.lp-section-head {
+  max-width: 680px;
+  margin-bottom: var(--spacing-500);
+}
+
+.lp-section-title {
+  font: var(--heading-4);
+}
+
+.lp-section-lead {
+  margin-top: var(--spacing-200);
+  color: var(--ink-muted);
+}
+
+/* Benefits */
+
+.lp-benefits {
+  display: grid;
+  gap: var(--spacing-200);
+}
+
+.lp-card {
+  display: grid;
+  gap: var(--spacing-75);
+  align-content: start;
+  padding: var(--spacing-300);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-2xl);
+}
+
+.lp-card-icon {
+  margin-bottom: var(--spacing-75);
+  color: var(--accent);
+}
+
+.lp-card p,
+.lp-step p {
+  color: var(--ink-muted);
+}
+
+/* Steps */
+
+.lp-steps {
+  display: grid;
+  gap: var(--spacing-400);
+}
+
+.lp-step {
+  display: grid;
+  gap: var(--spacing-75);
+  align-content: start;
+}
+
+.lp-step-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--spacing-400);
+  height: var(--spacing-400);
+  margin-bottom: var(--spacing-75);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+}
+
+/* Proof: the code is public, and what the page promises */
+
+.lp-proof {
+  display: grid;
+  gap: var(--spacing-400);
+  padding: var(--spacing-300);
+  border-radius: var(--radius-2xl);
+  background: var(--surface);
+}
+
+.lp-proof-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.lp-proof-text .lp-button {
+  margin-top: var(--spacing-300);
+}
+
+.lp-promises {
+  display: grid;
+  gap: var(--spacing-200);
+  align-content: center;
+}
+
+.lp-promises li {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-100);
+}
+
+.lp-promise-icon {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+/* Questions */
+
+.lp-questions {
+  display: grid;
+  gap: var(--spacing-100);
+  max-width: 680px;
+}
+
+.lp-question {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  transition: background-color var(--duration-hover) var(--ease-out);
+}
+
+.lp-question:hover,
+.lp-question[open] {
+  background: var(--surface);
+}
+
+.lp-question summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-200);
+  padding: var(--spacing-200) var(--spacing-300);
+  border-radius: var(--radius-xl);
+  list-style: none;
+  cursor: pointer;
+}
+
+.lp-question summary::-webkit-details-marker {
+  display: none;
+}
+
+.lp-question-icon {
+  flex-shrink: 0;
+  transition: transform var(--duration-move) var(--ease-out);
+}
+
+.lp-question[open] .lp-question-icon {
+  transform: rotate(45deg);
+}
+
+.lp-question p {
+  padding: 0 var(--spacing-300) var(--spacing-300);
+  color: var(--ink-muted);
+  animation: lp-answer-in var(--duration-move) var(--ease-out);
+}
+
+@keyframes lp-answer-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--spacing-75)));
+  }
+}
+
+/* Final call to action */
+
+.lp-final {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-300);
+  padding-block: var(--spacing-900);
+  text-align: center;
+}
+
+.lp-final .lp-section-title {
+  max-width: 680px;
+}
+
+/* Footer */
+
+.lp-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-200) var(--spacing-400);
+  padding-block: var(--spacing-400);
+  color: var(--ink-muted);
+}
+
+.lp-footer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-75);
+}
+
+.lp-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-300);
+}
+
+.lp-footer-links a {
+  text-decoration: none;
+  transition: color var(--duration-hover) var(--ease-out);
+}
+
+.lp-footer-links a:hover {
+  color: var(--ink);
+}
+
+/* Blocks rise into place the first time they are scrolled into view. */
+
+[data-reveal] {
+  opacity: 0;
+  transform: translateY(var(--spacing-400));
+  transition:
+    opacity var(--duration-reveal) var(--ease-out),
+    transform var(--duration-reveal) var(--ease-out);
+}
+
+[data-reveal][data-revealed] {
+  opacity: 1;
+  transform: none;
+}
+
+/* Large phones and small tablets */
+
+@media (min-width: 480px) {
+  .lp-hero-title {
+    font: var(--heading-3);
+  }
+}
+
+/* Wider screens */
+
+@media (min-width: 768px) {
+  .lp-nav-links {
+    display: flex;
+  }
+
+  .lp-nav-toggle,
+  .lp-menu {
+    display: none;
+  }
+
+  .lp-hero {
+    padding-block: var(--spacing-700) var(--spacing-900);
+  }
+
+  .lp-hero-title {
+    font: var(--heading-1);
+  }
+
+  .lp-hero-title br {
+    display: inline;
+  }
+
+  .lp-tagline {
+    padding-block: var(--spacing-900);
+  }
+
+  .lp-tagline-text {
+    /* Wide enough for the first sentence to sit on one line at this size. */
+    max-width: 880px;
+    font: var(--heading-2);
+  }
+
+  .lp-section {
+    padding-block: var(--spacing-900);
+  }
+
+  .lp-section-title {
+    font: var(--heading-3);
+  }
+
+  .lp-benefits {
+    grid-template-columns: repeat(2, 1fr);
+    gap: var(--spacing-300);
+  }
+
+  .lp-steps {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .lp-proof {
+    grid-template-columns: 3fr 2fr;
+    gap: var(--spacing-700);
+    padding: var(--spacing-600);
+  }
+
+  /* The heading sits beside the questions instead of above them. */
+  .lp-faq {
+    display: grid;
+    grid-template-columns: 2fr 3fr;
+    gap: var(--spacing-700);
+    align-items: start;
+  }
+
+  .lp-faq .lp-section-head {
+    margin-bottom: 0;
+  }
+
+  .lp-questions {
+    max-width: none;
+  }
+}
+
+/* People who ask for less motion get a plain fade, with nothing moving. */
+
+@media (prefers-reduced-motion: reduce) {
+  [data-reveal],
+  .lp-menu-links li,
+  .lp-skip {
+    transform: none;
+  }
+
+  .lp-button,
+  .lp-nav-toggle-line,
+  .lp-question-icon {
+    transition-property: background-color, border-color, opacity;
+  }
+
+  .lp-button:active {
+    transform: none;
+  }
+
+  .lp-question p {
+    animation: none;
+  }
+
+  .lp-tagline-word {
+    opacity: 1;
+    transition: none;
+  }
+}

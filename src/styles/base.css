@@ -1,0 +1,17 @@
+/* What every page starts from: the design tokens and a small reset. */
+
+@import './tokens.css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.logo {
+  flex-shrink: 0;
+}
