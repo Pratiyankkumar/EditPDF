@@ -1,0 +1,411 @@
+import { addPageCoverage, analysePage, emSize, type CoverageMap, type PageAnalysis, type Run } from './analysis.ts';
+import { countChangedPixels, type PixelRect } from './compare.ts';
+import { applyRunEdit, UnsupportedCharactersError, type EditOutcome } from './edit.ts';
+import {
+  openDocument,
+  pageToView,
+  readFontTraits,
+  renderPage,
+  saveDocument,
+  type Bounds,
+  type Engine,
+  type OpenDocument,
+} from './engine.ts';
+import { classifyFont, SubstituteFonts, type FontLoader, type FontStyle } from './fonts.ts';
+import type { HistoryState, PageSize, PageSnapshot, RunView } from './protocol.ts';
+
+/** Largest image the editor will render for one page, in pixels. */
+const MAX_PAGE_PIXELS = 24_000_000;
+
+// How far the clickable box reaches above and below the baseline, in ems.
+// Letter shapes vary, so the box comes from the font size, not the ink.
+const BOX_ASCENT_EM = 0.78;
+const BOX_DESCENT_EM = 0.24;
+
+/** How much memory the undo history may hold before the oldest steps are dropped. */
+const DEFAULT_HISTORY_BYTES = 256 * 1024 * 1024;
+
+// After each edit the page is read back from the saved file and compared with
+// how it looked before, at this many pixels per PDF point (fewer on huge pages).
+const CHECK_SCALE = 1.5;
+const MAX_CHECK_PIXELS = 2_000_000;
+// Room left around the redrawn text for the soft edges of its letters.
+const CHECK_MARGIN_EM = 0.25;
+const CHECK_MARGIN_PIXELS = 2;
+
+/** Thrown when an edit refers to a version of the page that has since changed. */
+export class StalePageError extends Error {
+  constructor() {
+    super('The page changed since this text was read');
+    this.name = 'StalePageError';
+  }
+}
+
+/**
+ * Thrown when saving an edit would have altered other parts of the page.
+ * The edit is not made, and the page's text is locked from then on.
+ */
+export class PageDamageError extends Error {
+  /** How many pixels away from the edited text came out different. */
+  readonly changedPixels: number;
+
+  constructor(changedPixels: number) {
+    super('Saving this change would alter other parts of the page');
+    this.name = 'PageDamageError';
+    this.changedPixels = changedPixels;
+  }
+}
+
+interface LoadedPage {
+  handle: number;
+  revision: number;
+  analysis: PageAnalysis | undefined;
+}
+
+/** A state of the document that undo or redo can return to. */
+interface HistoryStep {
+  /** The whole document as it was in that state. */
+  bytes: Uint8Array;
+  stateId: number;
+  /** The page that differs between that state and the one next to it. */
+  pageIndex: number;
+}
+
+export interface SessionOptions {
+  /** Memory the undo history may use, in bytes. */
+  historyBytes?: number;
+}
+
+/** One open PDF: reads its pages, applies edits and saves the result. */
+export class DocumentSession {
+  readonly pageSizes: PageSize[];
+  private readonly engine: Engine;
+  private readonly loadFont: FontLoader;
+  private document: OpenDocument;
+  private substitutes: SubstituteFonts;
+  private readonly coverage: CoverageMap = new Map();
+  private readonly pages = new Map<number, LoadedPage>();
+  private readonly styleByFontKey = new Map<string, FontStyle>();
+  /** Pages where an edit was refused because rewriting the page damages it, with how many pixels changed. */
+  private readonly damagedByEditing = new Map<number, number>();
+
+  // Undo works on whole documents: each step holds the complete file as it was,
+  // so going back gives exactly the earlier document rather than an approximation.
+  private readonly past: HistoryStep[] = [];
+  private readonly future: HistoryStep[] = [];
+  private readonly historyBytes: number;
+  /** The current document as bytes, when it has not changed since they were made. */
+  private currentBytes: Uint8Array | undefined;
+  private stateId = 0;
+  private lastStateId = 0;
+  // Page revisions are never reused, so a snapshot from before an undo cannot
+  // be mistaken for the page as it is afterwards.
+  private nextRevision = 0;
+
+  private constructor(
+    engine: Engine,
+    document: OpenDocument,
+    bytes: Uint8Array,
+    loadFont: FontLoader,
+    options: SessionOptions,
+  ) {
+    this.engine = engine;
+    this.loadFont = loadFont;
+    this.document = document;
+    this.substitutes = new SubstituteFonts(engine, document.doc, loadFont);
+    this.currentBytes = bytes;
+    this.historyBytes = options.historyBytes ?? DEFAULT_HISTORY_BYTES;
+
+    // Every page is read once up front, to learn which characters each font can draw.
+    const pageCount = engine.FPDF_GetPageCount(document.doc);
+    this.pageSizes = [];
+    for (let i = 0; i < pageCount; i++) {
+      const page = engine.FPDF_LoadPage(document.doc, i);
+      this.pageSizes.push({ width: engine.FPDF_GetPageWidthF(page), height: engine.FPDF_GetPageHeightF(page) });
+      const textPage = engine.FPDFText_LoadPage(page);
+      addPageCoverage(engine, textPage, this.coverage);
+      engine.FPDFText_ClosePage(textPage);
+      engine.FPDF_ClosePage(page);
+    }
+  }
+
+  /**
+   * Opens a PDF. Throws PdfOpenError if it is password-protected or unreadable.
+   * The session keeps `bytes` as the first undo state, so the caller must not change them.
+   */
+  static open(engine: Engine, bytes: Uint8Array, loadFont: FontLoader, options: SessionOptions = {}): DocumentSession {
+    return new DocumentSession(engine, openDocument(engine, bytes), bytes, loadFont, options);
+  }
+
+  /** What undo and redo can do now, and which state of the document this is. */
+  get history(): HistoryState {
+    return { canUndo: this.past.length > 0, canRedo: this.future.length > 0, stateId: this.stateId };
+  }
+
+  private loadPage(pageIndex: number): LoadedPage {
+    let page = this.pages.get(pageIndex);
+    if (!page) {
+      if (pageIndex < 0 || pageIndex >= this.pageSizes.length) throw new Error(`There is no page ${pageIndex + 1}`);
+      const handle = this.engine.FPDF_LoadPage(this.document.doc, pageIndex);
+      if (!handle) throw new Error(`Page ${pageIndex + 1} could not be read`);
+      page = { handle, revision: this.nextRevision++, analysis: undefined };
+      this.pages.set(pageIndex, page);
+    }
+    return page;
+  }
+
+  private analyse(page: LoadedPage): PageAnalysis {
+    if (!page.analysis) {
+      const textPage = this.engine.FPDFText_LoadPage(page.handle);
+      try {
+        // Edits can introduce new fonts and characters, so coverage is refreshed too.
+        addPageCoverage(this.engine, textPage, this.coverage);
+        page.analysis = analysePage(this.engine, page.handle, textPage);
+      } finally {
+        this.engine.FPDFText_ClosePage(textPage);
+      }
+    }
+    return page.analysis;
+  }
+
+  private describeRun(
+    page: LoadedPage,
+    run: Run,
+    locked: boolean,
+    viewWidth: number,
+    viewHeight: number,
+    zoom: number,
+  ): RunView {
+    const object = run.segments[0].object;
+    const em = emSize(object);
+    const top = Math.max(run.top, run.originY + BOX_ASCENT_EM * em);
+    const bottom = Math.min(run.bottom, run.originY - BOX_DESCENT_EM * em);
+    const topLeft = pageToView(this.engine, page.handle, viewWidth, viewHeight, run.left, top);
+    const bottomRight = pageToView(this.engine, page.handle, viewWidth, viewHeight, run.right, bottom);
+    const baseline = pageToView(this.engine, page.handle, viewWidth, viewHeight, run.originX, run.originY);
+
+    let style = this.styleByFontKey.get(object.fontKey);
+    if (!style) {
+      style = classifyFont(readFontTraits(this.engine, object.font));
+      this.styleByFontKey.set(object.fontKey, style);
+    }
+    const color = object.color ?? { red: 0, green: 0, blue: 0, alpha: 255 };
+
+    return {
+      id: run.id,
+      text: run.text,
+      editable: run.editable && !locked,
+      anchor: run.anchor,
+      x: Math.min(topLeft.x, bottomRight.x),
+      y: Math.min(topLeft.y, bottomRight.y),
+      width: Math.abs(bottomRight.x - topLeft.x),
+      height: Math.abs(bottomRight.y - topLeft.y),
+      baseline: baseline.y,
+      fontSize: em * zoom,
+      family: style.family,
+      bold: style.bold,
+      italic: style.italic,
+      color: `rgba(${color.red}, ${color.green}, ${color.blue}, ${(color.alpha / 255).toFixed(3)})`,
+    };
+  }
+
+  /** Renders a page and lists its editable text. `zoom` is CSS pixels per PDF point. */
+  snapshot(pageIndex: number, zoom: number, pixelRatio: number): PageSnapshot {
+    const page = this.loadPage(pageIndex);
+    const size = this.pageSizes[pageIndex];
+    const viewWidth = size.width * zoom;
+    const viewHeight = size.height * zoom;
+
+    const maxRatio = Math.sqrt(MAX_PAGE_PIXELS / (viewWidth * viewHeight));
+    const ratio = Math.min(pixelRatio, maxRatio);
+    const pixelWidth = Math.max(1, Math.round(viewWidth * ratio));
+    const pixelHeight = Math.max(1, Math.round(viewHeight * ratio));
+
+    const analysis = this.analyse(page);
+    const locked = this.damagedByEditing.has(pageIndex);
+    return {
+      pageIndex,
+      revision: page.revision,
+      locked,
+      pixelWidth,
+      pixelHeight,
+      pixels: renderPage(this.engine, page.handle, pixelWidth, pixelHeight).buffer,
+      runs: analysis.runs.map((run) => this.describeRun(page, run, locked, viewWidth, viewHeight, zoom)),
+    };
+  }
+
+  /** The size of the image used to check an edit to a page. */
+  private checkSize(pageIndex: number): { width: number; height: number } {
+    const size = this.pageSizes[pageIndex];
+    const scale = Math.min(CHECK_SCALE, Math.sqrt(MAX_CHECK_PIXELS / (size.width * size.height)));
+    return {
+      width: Math.max(1, Math.round(size.width * scale)),
+      height: Math.max(1, Math.round(size.height * scale)),
+    };
+  }
+
+  /**
+   * Reads a page back from saved bytes and counts the pixels that differ from
+   * `reference` outside the area an edit redrew. The page is opened afresh
+   * because the damage a save can do only shows once the file is read again.
+   */
+  private countCollateralChanges(
+    saved: Uint8Array,
+    pageIndex: number,
+    reference: Uint8ClampedArray,
+    area: Bounds,
+    margin: number,
+  ): number {
+    const { engine } = this;
+    const { width, height } = this.checkSize(pageIndex);
+    const reopened = openDocument(engine, saved);
+    try {
+      const page = engine.FPDF_LoadPage(reopened.doc, pageIndex);
+      if (!page) throw new Error('The edited page could not be read back');
+      try {
+        const corners = [
+          pageToView(engine, page, width, height, area.left - margin, area.top + margin),
+          pageToView(engine, page, width, height, area.right + margin, area.bottom - margin),
+        ];
+        const ignore: PixelRect = {
+          left: Math.floor(Math.min(corners[0].x, corners[1].x)) - CHECK_MARGIN_PIXELS,
+          top: Math.floor(Math.min(corners[0].y, corners[1].y)) - CHECK_MARGIN_PIXELS,
+          right: Math.ceil(Math.max(corners[0].x, corners[1].x)) + CHECK_MARGIN_PIXELS,
+          bottom: Math.ceil(Math.max(corners[0].y, corners[1].y)) + CHECK_MARGIN_PIXELS,
+        };
+        return countChangedPixels(reference, renderPage(engine, page, width, height), width, height, ignore);
+      } finally {
+        engine.FPDF_ClosePage(page);
+      }
+    } finally {
+      reopened.close();
+    }
+  }
+
+  /**
+   * Replaces the text of one run. `revision` must match the snapshot the run came from.
+   * Throws PageDamageError, leaving the document as it was, if the saved page
+   * would differ anywhere other than the edited text.
+   */
+  async edit(pageIndex: number, runId: number, revision: number, text: string): Promise<EditOutcome> {
+    const page = this.loadPage(pageIndex);
+    const run = page.revision === revision ? this.analyse(page).runs[runId] : undefined;
+    if (!run) throw new StalePageError();
+    const knownDamage = this.damagedByEditing.get(pageIndex);
+    if (knownDamage !== undefined) throw new PageDamageError(knownDamage);
+
+    const before: HistoryStep = { bytes: this.save(), stateId: this.stateId, pageIndex };
+    const checkSize = this.checkSize(pageIndex);
+    const reference = renderPage(this.engine, page.handle, checkSize.width, checkSize.height);
+    const margin = CHECK_MARGIN_EM * emSize(run.segments[0].object);
+    try {
+      const { outcome, area } = await applyRunEdit(
+        {
+          engine: this.engine,
+          doc: this.document.doc,
+          page: page.handle,
+          coverage: this.coverage,
+          substitutes: this.substitutes,
+        },
+        run,
+        text,
+      );
+      if (!this.engine.FPDFPage_GenerateContent(page.handle)) {
+        throw new Error('The page could not be rewritten');
+      }
+      const saved = saveDocument(this.engine, this.document.doc);
+      const changedPixels = this.countCollateralChanges(saved, pageIndex, reference, area, margin);
+      if (changedPixels > 0) throw new PageDamageError(changedPixels);
+      page.revision = this.nextRevision++;
+      page.analysis = undefined;
+      this.currentBytes = saved;
+      this.stateId = ++this.lastStateId;
+      this.past.push(before);
+      this.future.length = 0;
+      this.trimHistory();
+      return outcome;
+    } catch (error) {
+      // An unsupported-characters failure happens before anything is changed.
+      // Any other failure may have left the page half-edited, so the document
+      // is put back exactly as it was before the attempt.
+      if (!(error instanceof UnsupportedCharactersError)) {
+        // Rewriting this page damages it whichever line is edited, so all of its text is locked.
+        if (error instanceof PageDamageError) this.damagedByEditing.set(pageIndex, error.changedPixels);
+        try {
+          this.restore(before);
+        } catch {
+          // Going back failed too. The page is at least read afresh, and the
+          // original failure below is the one worth reporting.
+          page.revision = this.nextRevision++;
+          page.analysis = undefined;
+          this.currentBytes = undefined;
+          this.stateId = ++this.lastStateId;
+        }
+      }
+      throw error;
+    }
+  }
+
+  /** Takes back the latest edit. Returns the page that changed, or undefined if there is nothing to undo. */
+  undo(): number | undefined {
+    return this.step(this.past, this.future);
+  }
+
+  /** Reapplies the edit most recently undone. Returns the page that changed, or undefined if there is none. */
+  redo(): number | undefined {
+    return this.step(this.future, this.past);
+  }
+
+  private step(from: HistoryStep[], to: HistoryStep[]): number | undefined {
+    const target = from[from.length - 1];
+    if (!target) return undefined;
+    const here: HistoryStep = { bytes: this.save(), stateId: this.stateId, pageIndex: target.pageIndex };
+    this.restore(target);
+    from.pop();
+    to.push(here);
+    return target.pageIndex;
+  }
+
+  /** Replaces the open document with an earlier or later state of itself. */
+  private restore(step: HistoryStep): void {
+    // Opened first, so that a failure leaves the current document in place.
+    const next = openDocument(this.engine, step.bytes);
+    this.closeDocument();
+    this.document = next;
+    this.substitutes = new SubstituteFonts(this.engine, next.doc, this.loadFont);
+    this.currentBytes = step.bytes;
+    this.stateId = step.stateId;
+  }
+
+  /** Drops the oldest undo steps once the history holds more than its allowance. */
+  private trimHistory(): void {
+    let total = 0;
+    for (const step of this.past) total += step.bytes.length;
+    // The latest step is always kept, however large, so one undo is always possible.
+    while (total > this.historyBytes && this.past.length > 1) {
+      total -= this.past[0].bytes.length;
+      this.past.shift();
+    }
+  }
+
+  /** Returns the current document as PDF bytes. The caller must not change them. */
+  save(): Uint8Array {
+    // An unedited document is returned as the very bytes that were opened.
+    this.currentBytes ??= saveDocument(this.engine, this.document.doc);
+    return this.currentBytes;
+  }
+
+  private closeDocument(): void {
+    for (const page of this.pages.values()) this.engine.FPDF_ClosePage(page.handle);
+    this.pages.clear();
+    this.substitutes.dispose();
+    this.document.close();
+  }
+
+  close(): void {
+    this.closeDocument();
+    this.past.length = 0;
+    this.future.length = 0;
+    this.currentBytes = undefined;
+  }
+}

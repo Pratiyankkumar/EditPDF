@@ -1,0 +1,315 @@
+.app {
+  min-height: 100vh;
+}
+
+/* Buttons */
+
+.button {
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.button:hover:not(:disabled) {
+  border-color: #b4bac3;
+  background: #f6f7f9;
+}
+
+.button.is-primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #ffffff;
+}
+
+.button.is-primary:hover:not(:disabled) {
+  border-color: var(--color-accent-hover);
+  background: var(--color-accent-hover);
+}
+
+.button.is-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+
+.button.is-icon svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.button.is-large {
+  height: 48px;
+  padding: 0 28px;
+  font-size: 16px;
+}
+
+.button:disabled,
+.link:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.button:focus-visible,
+.link:focus-visible,
+.notice-dismiss:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Before a file is open */
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 32px 24px;
+  text-align: center;
+}
+
+.empty h1 {
+  margin: 0 0 12px;
+  font-size: 34px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.empty-lead {
+  max-width: 440px;
+  margin: 0 0 28px;
+  color: var(--color-text-muted);
+  font-size: 17px;
+}
+
+.empty-hint {
+  margin: 12px 0 0;
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.empty-samples {
+  margin: 40px 0 0;
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+/* Toolbar */
+
+.toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: var(--toolbar-height);
+  padding: 0 20px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.toolbar-file {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.toolbar-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolbar-hint {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolbar-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+/* Pages */
+
+.pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  /* Wide pages scroll sideways instead of being cut off at the left edge. */
+  width: max-content;
+  min-width: 100%;
+  padding: 32px 32px 96px;
+}
+
+.page {
+  position: relative;
+  /* Keeps a page that is scrolled to clear of the toolbar. */
+  scroll-margin-top: calc(var(--toolbar-height) + 16px);
+  flex-shrink: 0;
+  background: #ffffff;
+  box-shadow: var(--shadow-page);
+}
+
+.page-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.page-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-muted);
+}
+
+.page-runs {
+  position: absolute;
+  inset: 0;
+}
+
+.page-runs.is-busy .run {
+  pointer-events: none;
+}
+
+.run {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  cursor: text;
+}
+
+.run:hover,
+.run:focus-visible {
+  background: var(--color-accent-soft);
+  outline: 1px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.run.is-locked {
+  cursor: not-allowed;
+}
+
+.run.is-locked:hover {
+  background: rgba(91, 100, 112, 0.12);
+  outline: 1px dashed var(--color-text-muted);
+  outline-offset: 1px;
+}
+
+.run-editor {
+  position: absolute;
+  z-index: 2;
+  margin: 0;
+  border: 0;
+  border-radius: 2px;
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+  box-shadow: 0 2px 10px rgba(16, 24, 40, 0.18);
+}
+
+.run-editor[aria-busy='true'] {
+  opacity: 0.7;
+}
+
+/* Messages */
+
+.notice {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 12px 12px 12px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-page);
+  transform: translateX(-50%);
+}
+
+.notice.is-error {
+  border-color: #e3a5a8;
+  background: var(--color-error-soft);
+  color: var(--color-error);
+}
+
+.notice-dismiss {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.notice-dismiss:hover {
+  background: rgba(16, 24, 40, 0.08);
+}
+
+.drop-target {
+  position: fixed;
+  inset: 12px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--color-accent);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--color-accent);
+  font-size: 20px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+@media (max-width: 560px) {
+  .toolbar-hint {
+    display: none;
+  }
+  .pages {
+    padding: 16px 16px 96px;
+  }
+}

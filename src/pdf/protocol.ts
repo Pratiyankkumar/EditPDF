@@ -1,0 +1,104 @@
+import type { FontFamily } from './fonts.ts';
+
+/** Size of a page in PDF points. */
+export interface PageSize {
+  width: number;
+  height: number;
+}
+
+/** A piece of editable text, positioned in CSS pixels from the page's top-left corner. */
+export interface RunView {
+  id: number;
+  text: string;
+  editable: boolean;
+  /** Which edge stays put when the text changes length. */
+  anchor: 'left' | 'right' | 'center';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Distance from the top of the page to the text baseline. */
+  baseline: number;
+  fontSize: number;
+  family: FontFamily;
+  bold: boolean;
+  italic: boolean;
+  /** CSS colour of the text. */
+  color: string;
+}
+
+/** Everything needed to show one page. */
+export interface PageSnapshot {
+  pageIndex: number;
+  /** Changes every time the page is edited; edits must quote the revision they were made against. */
+  revision: number;
+  /** True when an edit to this page was refused for altering other parts of it. None of its text can be edited. */
+  locked: boolean;
+  /** Size of the rendered image in device pixels. */
+  pixelWidth: number;
+  pixelHeight: number;
+  /** RGBA pixels. */
+  pixels: ArrayBuffer;
+  runs: RunView[];
+}
+
+export interface EditSummary {
+  font: 'original' | 'substitute';
+  missingCharacters: string[];
+  substituteName?: string;
+}
+
+/** What undo and redo can do, and which state of the document is current. */
+export interface HistoryState {
+  canUndo: boolean;
+  canRedo: boolean;
+  /** Identifies the document's content: equal ids mean identical documents. */
+  stateId: number;
+}
+
+export type WorkerRequest =
+  | { type: 'open'; bytes: ArrayBuffer }
+  | { type: 'page'; pageIndex: number; zoom: number; pixelRatio: number }
+  | {
+      type: 'edit';
+      pageIndex: number;
+      runId: number;
+      revision: number;
+      text: string;
+      zoom: number;
+      pixelRatio: number;
+    }
+  | { type: 'undo' }
+  | { type: 'redo' }
+  | { type: 'save' };
+
+export interface WorkerResults {
+  open: { pages: PageSize[]; history: HistoryState };
+  page: PageSnapshot;
+  edit: { summary: EditSummary; snapshot: PageSnapshot; history: HistoryState };
+  /** `pageIndex` is the page that changed, or null when there was nothing to undo or redo. */
+  undo: { pageIndex: number | null; history: HistoryState };
+  redo: { pageIndex: number | null; history: HistoryState };
+  /** `stateId` says which state of the document the bytes hold. */
+  save: { bytes: ArrayBuffer; stateId: number };
+}
+
+/** Machine-readable reason for a failure, so the interface can word its own message. */
+export type FailureCode =
+  | 'password-protected'
+  | 'not-a-pdf'
+  | 'unsupported-characters'
+  | 'stale-page'
+  | 'page-damage'
+  | 'unknown';
+
+export interface WorkerFailure {
+  code: FailureCode;
+  message: string;
+  /** For 'unsupported-characters': the characters that cannot be drawn. */
+  characters?: string[];
+}
+
+export type WorkerResponse =
+  | { id: number; ok: true; result: WorkerResults[keyof WorkerResults] }
+  | { id: number; ok: false; failure: WorkerFailure };
