@@ -7,6 +7,12 @@ export default defineConfig({
   worker: {
     format: 'es',
   },
+  build: {
+    rollupOptions: {
+      // 404.html is the page a static host shows for an address that does not exist.
+      input: ['index.html', '404.html'],
+    },
+  },
   test: {
     include: ['tests/**/*.test.ts'],
   },

@@ -3,6 +3,7 @@ import './App.css';
 import { EmptyState } from './components/EmptyState.tsx';
 import { pageElementId } from './components/pageElement.ts';
 import { PageView } from './components/PageView.tsx';
+import { Landing } from './landing/Landing.tsx';
 import { describeError, type Notice } from './messages.ts';
 import { PdfClient } from './pdf/client.ts';
 import type { HistoryState, PageSize } from './pdf/protocol.ts';
@@ -71,6 +72,8 @@ export default function App() {
   const client = getClient();
   const fileInput = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
+  // A visitor sees the landing page until they ask to start editing or open a file.
+  const [started, setStarted] = useState(false);
   const [openDocument, setOpenDocument] = useState<OpenDocument | null>(null);
   const [opening, setOpening] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -227,6 +230,11 @@ export default function App() {
 
   const chooseFile = () => fileInput.current?.click();
 
+  const start = () => {
+    setStarted(true);
+    window.scrollTo(0, 0);
+  };
+
   return (
     <div className="app">
       <input
@@ -304,8 +312,10 @@ export default function App() {
             ))}
           </main>
         </>
-      ) : (
+      ) : started ? (
         <EmptyState busy={opening} onChooseFile={chooseFile} onOpenSample={openSample} />
+      ) : (
+        <Landing onStart={start} />
       )}
 
       {notice && (
