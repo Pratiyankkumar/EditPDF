@@ -142,10 +142,6 @@
   text-decoration: none;
 }
 
-.lp-logo {
-  flex-shrink: 0;
-}
-
 .lp-nav-links {
   display: none;
   gap: var(--spacing-300);

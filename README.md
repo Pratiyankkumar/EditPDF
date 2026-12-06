@@ -9,6 +9,8 @@ npm install
 npm run dev
 ```
 
+The site has two pages. `/` is the landing page (`index.html`, `src/landing`), and `/editor/` is the editor (`editor/index.html`, `src/App.tsx`). They are built separately, so the landing page does not download the PDF engine.
+
 ## Check it
 
 ```bash

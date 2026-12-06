@@ -9,8 +9,10 @@ import {
   TextAaIcon,
 } from '@phosphor-icons/react';
 import { useEffect, useRef } from 'react';
-import '../styles/tokens.css';
+import '../styles/base.css';
 import './landing.css';
+import { Logo } from '../components/Logo.tsx';
+import { EDITOR_URL } from '../links.ts';
 import {
   BENEFITS,
   LICENCE_URL,
@@ -21,14 +23,8 @@ import {
   TAGLINE,
 } from './content.ts';
 import editorScreenshot from './editor-screenshot.webp';
-import { Logo } from './Logo.tsx';
 import { Nav } from './Nav.tsx';
 import { TaglineReveal } from './TaglineReveal.tsx';
-
-interface Props {
-  /** Called when the visitor asks to start editing. */
-  onStart(): void;
-}
 
 // One icon per benefit, in the order the benefits are written.
 const BENEFIT_ICONS = [LockKeyIcon, TextAaIcon, ShieldCheckIcon, ArrowCounterClockwiseIcon];
@@ -55,17 +51,18 @@ function useScrollReveal() {
   return root;
 }
 
-function StartButton({ onStart }: Props) {
+/** The page's one action: a link to the editor. */
+function StartLink() {
   return (
-    <button type="button" className="lp-button is-primary button-md" onClick={onStart}>
+    <a className="lp-button is-primary button-md" href={EDITOR_URL}>
       Edit a PDF
       <ArrowRightIcon size={16} weight="bold" aria-hidden="true" />
-    </button>
+    </a>
   );
 }
 
 /** The page a first-time visitor sees: what EditPDF does, and one way in. */
-export function Landing({ onStart }: Props) {
+export function Landing() {
   const root = useScrollReveal();
 
   return (
@@ -73,7 +70,7 @@ export function Landing({ onStart }: Props) {
       <a className="lp-skip button-sm" href="#main">
         Skip to content
       </a>
-      <Nav onStart={onStart} />
+      <Nav />
 
       <main id="main">
         <section className="lp-hero lp-container">
@@ -87,7 +84,7 @@ export function Landing({ onStart }: Props) {
             in your browser, so your file never leaves your device.
           </p>
           <div className="lp-hero-actions" data-reveal>
-            <StartButton onStart={onStart} />
+            <StartLink />
             <p className="lp-hero-proof caption-2">
               Free and open source. No account, no watermark, no upload.{' '}
               <a href={REPOSITORY_URL}>Read the code on GitHub</a>
@@ -206,7 +203,7 @@ export function Landing({ onStart }: Props) {
           <h2 id="final-title" className="lp-section-title">
             Got a PDF with one thing wrong?
           </h2>
-          <StartButton onStart={onStart} />
+          <StartLink />
           <p className="lp-hero-proof caption-2">Free and open source. No account, no watermark, no upload.</p>
         </section>
       </main>

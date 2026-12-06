@@ -1,10 +1,7 @@
 import { useEffect, useState } from 'react';
+import { Logo } from '../components/Logo.tsx';
+import { EDITOR_URL } from '../links.ts';
 import { REPOSITORY_URL } from './content.ts';
-import { Logo } from './Logo.tsx';
-
-interface Props {
-  onStart(): void;
-}
 
 const LINKS = [
   { label: 'How it works', href: '#how-it-works' },
@@ -13,7 +10,7 @@ const LINKS = [
 ];
 
 /** The bar floating at the top of the page, with a full-height menu on narrow screens. */
-export function Nav({ onStart }: Props) {
+export function Nav() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   // While the menu covers the page, the page behind it does not scroll and Esc closes the menu.
@@ -48,9 +45,9 @@ export function Nav({ onStart }: Props) {
               </li>
             ))}
           </ul>
-          <button type="button" className="lp-button is-primary button-sm" onClick={onStart}>
+          <a className="lp-button is-primary button-sm" href={EDITOR_URL}>
             Edit a PDF
-          </button>
+          </a>
           <button
             type="button"
             className={menuOpen ? 'lp-nav-toggle is-open' : 'lp-nav-toggle'}

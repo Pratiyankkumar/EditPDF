@@ -1,15 +1,8 @@
 /* The page shown for an address that does not exist. It is plain HTML, with no script. */
 
-@import '../styles/tokens.css';
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
+@import '../styles/base.css';
 
 body {
-  margin: 0;
   background: var(--page);
   color: var(--ink);
 }

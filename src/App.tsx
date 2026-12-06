@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import './App.css';
 import { EmptyState } from './components/EmptyState.tsx';
 import { pageElementId } from './components/pageElement.ts';
 import { PageView } from './components/PageView.tsx';
-import { Landing } from './landing/Landing.tsx';
+import { Toolbar } from './components/Toolbar.tsx';
 import { describeError, type Notice } from './messages.ts';
 import { PdfClient } from './pdf/client.ts';
 import type { HistoryState, PageSize } from './pdf/protocol.ts';
+import { fitZoom } from './zoom.ts';
 
 interface OpenDocument {
   /** Changes with every opened file, so pages from a previous file are discarded. */
@@ -26,13 +27,14 @@ interface HistoryStep {
 const NO_HISTORY: HistoryState = { canUndo: false, canRedo: false, stateId: 0 };
 const NO_STEP: HistoryStep = { version: 0, pageIndex: -1 };
 
-const IS_APPLE = /Mac|iPhone|iPad/.test(navigator.platform);
-const UNDO_SHORTCUT = IS_APPLE ? '⌘Z' : 'Ctrl+Z';
-const REDO_SHORTCUT = IS_APPLE ? '⇧⌘Z' : 'Ctrl+Y';
-
-const MIN_ZOOM = 0.5;
-const MAX_ZOOM = 1.5;
-const PAGE_MARGIN = 32;
+/** The spot of the document that stays put on screen while the zoom changes. */
+interface ZoomAnchor {
+  pageIndex: number;
+  /** How far down the page the spot is, as a share of the page's height. */
+  share: number;
+  /** Where the spot sits on screen, in pixels from the top of the window. */
+  screenY: number;
+}
 
 let sharedClient: PdfClient | undefined;
 
@@ -42,11 +44,15 @@ function getClient(): PdfClient {
   return sharedClient;
 }
 
-/** Fits the widest page to the window, within sensible limits. */
-function chooseZoom(pages: PageSize[]): number {
-  const widest = Math.max(...pages.map((page) => page.width));
-  const available = window.innerWidth - PAGE_MARGIN * 2;
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, available / widest));
+/** Finds the part of the document at the top of the visible area, just under the toolbar. */
+function findZoomAnchor(pageCount: number): ZoomAnchor | null {
+  const screenY = document.querySelector('.toolbar')?.getBoundingClientRect().bottom ?? 0;
+  for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
+    const box = document.getElementById(pageElementId(pageIndex))?.getBoundingClientRect();
+    // The first page that reaches below the line is the one the reader is looking at.
+    if (box && box.bottom > screenY) return { pageIndex, share: (screenY - box.top) / box.height, screenY };
+  }
+  return null;
 }
 
 /** Brings a page into view when none of it is on screen. */
@@ -72,8 +78,6 @@ export default function App() {
   const client = getClient();
   const fileInput = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
-  // A visitor sees the landing page until they ask to start editing or open a file.
-  const [started, setStarted] = useState(false);
   const [openDocument, setOpenDocument] = useState<OpenDocument | null>(null);
   const [opening, setOpening] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -96,7 +100,7 @@ export default function App() {
           generation: generation.current,
           name,
           pages,
-          zoom: chooseZoom(pages),
+          zoom: fitZoom(pages, window.innerWidth),
           pixelRatio: Math.min(3, Math.max(1, window.devicePixelRatio || 1)),
         });
         setHistory(opened);
@@ -230,10 +234,21 @@ export default function App() {
 
   const chooseFile = () => fileInput.current?.click();
 
-  const start = () => {
-    setStarted(true);
-    window.scrollTo(0, 0);
+  // Changing the zoom resizes every page, so the window is scrolled to keep
+  // what the reader was looking at in the same place on screen.
+  const zoomAnchor = useRef<ZoomAnchor | null>(null);
+  const setZoom = (zoom: number) => {
+    if (!openDocument || zoom === openDocument.zoom) return;
+    zoomAnchor.current = findZoomAnchor(openDocument.pages.length);
+    setOpenDocument({ ...openDocument, zoom });
   };
+  const zoom = openDocument?.zoom;
+  useLayoutEffect(() => {
+    const anchor = zoomAnchor.current;
+    zoomAnchor.current = null;
+    const box = anchor && document.getElementById(pageElementId(anchor.pageIndex))?.getBoundingClientRect();
+    if (anchor && box) window.scrollBy(0, box.top + box.height * anchor.share - anchor.screenY);
+  }, [zoom]);
 
   return (
     <div className="app">
@@ -249,50 +264,20 @@ export default function App() {
 
       {openDocument ? (
         <>
-          <header className="toolbar">
-            <div className="toolbar-file">
-              <span className="toolbar-name" title={openDocument.name}>
-                {openDocument.name}
-              </span>
-              <span className="toolbar-hint">
-                {unsaved ? 'Edited · not downloaded yet' : 'Click any text to edit it. Enter saves, Esc cancels.'}
-              </span>
-            </div>
-            <div className="toolbar-actions">
-              <button
-                type="button"
-                className="button is-icon"
-                onClick={() => void stepHistory('undo')}
-                disabled={!history.canUndo || opening}
-                aria-label="Undo"
-                title={`Undo (${UNDO_SHORTCUT})`}
-              >
-                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                  <path d="M9 14 4 9l5-5" />
-                  <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                className="button is-icon"
-                onClick={() => void stepHistory('redo')}
-                disabled={!history.canRedo || opening}
-                aria-label="Redo"
-                title={`Redo (${REDO_SHORTCUT})`}
-              >
-                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                  <path d="m15 14 5-5-5-5" />
-                  <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
-                </svg>
-              </button>
-              <button type="button" className="button" onClick={chooseFile} disabled={opening || saving}>
-                {opening ? 'Opening…' : 'Open another'}
-              </button>
-              <button type="button" className="button is-primary" onClick={download} disabled={opening || saving}>
-                {saving ? 'Preparing…' : 'Download PDF'}
-              </button>
-            </div>
-          </header>
+          <Toolbar
+            fileName={openDocument.name}
+            unsaved={unsaved}
+            history={history}
+            zoom={openDocument.zoom}
+            opening={opening}
+            saving={saving}
+            onUndo={() => void stepHistory('undo')}
+            onRedo={() => void stepHistory('redo')}
+            onZoom={setZoom}
+            onFit={() => setZoom(fitZoom(openDocument.pages, window.innerWidth))}
+            onOpenAnother={chooseFile}
+            onDownload={() => void download()}
+          />
           <main className="pages">
             {openDocument.pages.map((size, pageIndex) => (
               <PageView
@@ -312,10 +297,8 @@ export default function App() {
             ))}
           </main>
         </>
-      ) : started ? (
-        <EmptyState busy={opening} onChooseFile={chooseFile} onOpenSample={openSample} />
       ) : (
-        <Landing onStart={start} />
+        <EmptyState busy={opening} onChooseFile={chooseFile} onOpenSample={openSample} />
       )}
 
       {notice && (

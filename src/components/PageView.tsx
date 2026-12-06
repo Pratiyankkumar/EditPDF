@@ -76,6 +76,8 @@ export function PageView({
   const canvas = useRef<HTMLCanvasElement>(null);
   const [nearViewport, setNearViewport] = useState(false);
   const [snapshot, setSnapshot] = useState<PageSnapshot | null>(null);
+  // The zoom the snapshot on screen was made for, which trails `zoom` while a new one is on its way.
+  const [snapshotZoom, setSnapshotZoom] = useState(zoom);
   const [failed, setFailed] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,9 +85,10 @@ export function PageView({
   const shown = useRef<PageSnapshot | null>(null);
   const shownFor = useRef('');
 
-  const show = useCallback((next: PageSnapshot) => {
+  const show = useCallback((next: PageSnapshot, madeForZoom: number) => {
     shown.current = next;
     setSnapshot(next);
+    setSnapshotZoom(madeForZoom);
   }, []);
 
   const cssWidth = size.width * zoom;
@@ -115,7 +118,7 @@ export function PageView({
         if (cancelled) return;
         const previous = shown.current;
         shownFor.current = wanted;
-        show(loaded);
+        show(loaded, zoom);
         setFailed(false);
         // A line being edited belongs to the page as it was, so the field is closed.
         setEditing(null);
@@ -146,7 +149,8 @@ export function PageView({
   const startEditing = (run: RunView) => {
     if (busy) return;
     onNotice(null);
-    setEditing({ run, background: sampleBackground(canvas.current, run, cssWidth) });
+    // The line's position belongs to the snapshot, so the page width must be the snapshot's too.
+    setEditing({ run, background: sampleBackground(canvas.current, run, size.width * snapshotZoom) });
   };
 
   const commit = async (text: string) => {
@@ -154,7 +158,7 @@ export function PageView({
     setBusy(true);
     try {
       const result = await client.edit(pageIndex, editing.run.id, snapshot.revision, text, zoom, pixelRatio);
-      show(result.snapshot);
+      show(result.snapshot, zoom);
       setEditing(null);
       onEdited(result.history);
       onNotice(describeEdit(result.summary));
@@ -185,7 +189,11 @@ export function PageView({
       <canvas ref={canvas} className="page-image" />
       {!snapshot && <div className="page-placeholder">{failed ? 'This page could not be shown.' : 'Loading page…'}</div>}
       {snapshot && (
-        <div className={busy ? 'page-runs is-busy' : 'page-runs'}>
+        <div
+          className={busy ? 'page-runs is-busy' : 'page-runs'}
+          // Until the page arrives at a new zoom, the boxes made for the old one are scaled to fit.
+          style={snapshotZoom === zoom ? undefined : { transform: `scale(${zoom / snapshotZoom})` }}
+        >
           {snapshot.runs.map((run) =>
             editing?.run.id === run.id ? null : run.editable ? (
               <button

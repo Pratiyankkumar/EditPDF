@@ -1,3 +1,6 @@
+import { HOME_URL } from '../links.ts';
+import { Logo } from './Logo.tsx';
+
 interface Props {
   busy: boolean;
   onChooseFile(): void;
@@ -13,6 +16,10 @@ const SAMPLES = [
 export function EmptyState({ busy, onChooseFile, onOpenSample }: Props) {
   return (
     <main className="empty">
+      <a className="empty-home" href={HOME_URL}>
+        <Logo />
+        EditPDF
+      </a>
       <h1>Edit the text in a PDF</h1>
       <p className="empty-lead">Open a PDF, click any line and type. Your file never leaves this device.</p>
       <button type="button" className="button is-primary is-large" onClick={onChooseFile} disabled={busy}>

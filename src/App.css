@@ -40,14 +40,6 @@
   padding: 0;
 }
 
-.button.is-icon svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 .button.is-large {
   height: 48px;
   padding: 0 28px;
@@ -79,6 +71,7 @@
 /* Before a file is open */
 
 .empty {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -86,6 +79,26 @@
   min-height: 100vh;
   padding: 32px 24px;
   text-align: center;
+}
+
+/* The way back to the landing page. */
+.empty-home {
+  position: absolute;
+  top: var(--spacing-300);
+  left: var(--spacing-300);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-75);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font: var(--title-3);
+  text-decoration: none;
+}
+
+.empty-home:focus-visible,
+.toolbar-home:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
 .empty h1 {
@@ -116,23 +129,34 @@
 
 /* Toolbar */
 
+/* Fixed to the window, so it stays in reach when a zoomed page is scrolled sideways. */
 .toolbar {
-  position: sticky;
+  position: fixed;
   top: 0;
+  right: 0;
+  left: 0;
   z-index: 10;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--spacing-200);
   height: var(--toolbar-height);
-  padding: 0 20px;
+  padding: 0 var(--spacing-200);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
+}
+
+.toolbar-home {
+  display: inline-flex;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
 }
 
 .toolbar-file {
   display: flex;
   flex-direction: column;
+  /* Takes the room between the logo and the buttons, and gives it up first when space is short. */
+  flex: 1;
   min-width: 0;
   line-height: 1.3;
 }
@@ -155,7 +179,20 @@
 .toolbar-actions {
   display: flex;
   flex-shrink: 0;
-  gap: 8px;
+  gap: var(--spacing-75);
+}
+
+.toolbar-zoom {
+  display: flex;
+  gap: var(--spacing-50);
+  margin-right: var(--spacing-75);
+}
+
+/* Wide enough for "200%", so the buttons beside it do not move as the number changes. */
+.toolbar-zoom-level {
+  width: var(--spacing-700);
+  padding: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Pages */
@@ -168,7 +205,8 @@
   /* Wide pages scroll sideways instead of being cut off at the left edge. */
   width: max-content;
   min-width: 100%;
-  padding: 32px 32px 96px;
+  /* The top padding also clears the toolbar. */
+  padding: calc(var(--toolbar-height) + 32px) 32px 96px;
 }
 
 .page {
@@ -198,6 +236,7 @@
 .page-runs {
   position: absolute;
   inset: 0;
+  transform-origin: 0 0;
 }
 
 .page-runs.is-busy .run {
@@ -305,11 +344,18 @@
   pointer-events: none;
 }
 
+/* On a narrow screen the toolbar keeps what cannot be done any other way. */
+@media (max-width: 720px) {
+  .toolbar-zoom {
+    display: none;
+  }
+}
+
 @media (max-width: 560px) {
   .toolbar-hint {
     display: none;
   }
   .pages {
-    padding: 16px 16px 96px;
+    padding: calc(var(--toolbar-height) + 16px) 16px 96px;
   }
 }
