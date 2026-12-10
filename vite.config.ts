@@ -7,16 +7,19 @@ import { defineConfig } from 'vitest/config'
  * does this by itself for a folder that has an index.html; Vite's servers do not.
  */
 function editorAddress(): Plugin {
-  const redirect: Connect.NextHandleFunction = (request, response, next) => {
-    const [path, query] = (request.url ?? '').split('?')
-    if (path !== '/editor') return next()
-    response.writeHead(302, { Location: query ? `/editor/?${query}` : '/editor/' })
-    response.end()
-  }
+  // `base` is the folder the site is served from: "/" unless the build was told otherwise.
+  const redirect =
+    (base: string): Connect.NextHandleFunction =>
+    (request, response, next) => {
+      const [path, query] = (request.url ?? '').split('?')
+      if (path !== `${base}editor`) return next()
+      response.writeHead(302, { Location: query ? `${path}/?${query}` : `${path}/` })
+      response.end()
+    }
   return {
     name: 'editor-address',
-    configureServer: (server) => void server.middlewares.use(redirect),
-    configurePreviewServer: (server) => void server.middlewares.use(redirect),
+    configureServer: (server) => void server.middlewares.use(redirect(server.config.base)),
+    configurePreviewServer: (server) => void server.middlewares.use(redirect(server.config.base)),
   }
 }
 
