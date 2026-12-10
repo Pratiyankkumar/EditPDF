@@ -1,4 +1,4 @@
-import type { FontFamily } from '../pdf/fonts.ts';
+import type { FontFamily } from '../pdf/catalogue.ts';
 
 const FAMILIES: Record<FontFamily, string> = {
   sans: '"Helvetica Neue", Helvetica, Arial, sans-serif',

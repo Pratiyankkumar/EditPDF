@@ -268,3 +268,35 @@ export function pageToView(
     return { x: ints[buffer >> 2] / DEVICE_PRECISION, y: ints[(buffer >> 2) + 1] / DEVICE_PRECISION };
   });
 }
+
+/**
+ * Describes how a page is shown on screen, as a matrix that takes a point
+ * measured in PDF points from the page's top-left corner, with y pointing
+ * down, to the page's own units. Text given this matrix sits upright for the
+ * reader even on a page stored sideways.
+ */
+export function readViewMatrix(engine: Engine, page: number, viewWidth: number, viewHeight: number): Matrix {
+  const width = Math.round(viewWidth * DEVICE_PRECISION);
+  const height = Math.round(viewHeight * DEVICE_PRECISION);
+  const toPage = (deviceX: number, deviceY: number) =>
+    withBuffer(engine, 16, (buffer) => {
+      if (!engine.FPDF_DeviceToPage(page, 0, 0, width, height, 0, deviceX, deviceY, buffer, buffer + 8)) {
+        throw new Error('The position on the page could not be worked out');
+      }
+      const doubles = heap(engine).HEAPF64;
+      return { x: doubles[buffer >> 3], y: doubles[(buffer >> 3) + 1] };
+    });
+  // Measured across the whole page, so rounding to whole device units does not tilt the axes.
+  const origin = toPage(0, 0);
+  const right = toPage(width, 0);
+  const down = toPage(0, height);
+  const tidy = (value: number) => Math.round(value * 1e6) / 1e6;
+  return [
+    tidy((right.x - origin.x) / (width / DEVICE_PRECISION)),
+    tidy((right.y - origin.y) / (width / DEVICE_PRECISION)),
+    tidy((down.x - origin.x) / (height / DEVICE_PRECISION)),
+    tidy((down.y - origin.y) / (height / DEVICE_PRECISION)),
+    origin.x,
+    origin.y,
+  ];
+}

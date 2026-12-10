@@ -1,4 +1,5 @@
 import {
+  glyphAdvance,
   heap,
   readEmbeddedFontSize,
   readFillColor,
@@ -295,8 +296,9 @@ function buildSegment(object: TextObjectInfo, glyphs: Glyph[]): Segment | undefi
   };
 }
 
-function splitIntoSegments(object: TextObjectInfo): Segment[] {
+function splitIntoSegments(engine: Engine, object: TextObjectInfo): Segment[] {
   const em = emSize(object);
+  const horizontalScale = Math.hypot(object.matrix[0], object.matrix[1]);
   const segments: Segment[] = [];
   let current: Glyph[] = [];
   let previousInked: Glyph | undefined;
@@ -310,7 +312,14 @@ function splitIntoSegments(object: TextObjectInfo): Segment[] {
   for (const glyph of object.glyphs) {
     if (glyph.char !== ' ') {
       if (previousInked) {
-        const gap = glyph.left - previousInked.right;
+        let gap = glyph.left - previousInked.right;
+        if (gap > SPLIT_GAP_EM * em) {
+          // A narrow letter sits in a wide cell in some fonts, typewriter ones above all, so
+          // the ink can be far apart across an ordinary space. Measured from where the
+          // letter before ends its cell, such a gap is no wider than the space itself.
+          const advance = glyphAdvance(engine, object.font, previousInked.char, object.fontSize) * horizontalScale;
+          if (advance > 0) gap = Math.min(gap, glyph.originX - previousInked.originX - advance);
+        }
         const movedBack = glyph.left < previousInked.left - OVERLAP_EM * em;
         const movedLine = Math.abs(glyph.originY - previousInked.originY) > BASELINE_TOLERANCE_EM * em;
         if (gap > SPLIT_GAP_EM * em || movedBack || movedLine) close();
@@ -532,7 +541,7 @@ export function analysePage(engine: Engine, page: number, textPage: number): Pag
   for (const object of objects.values()) {
     // Rotated, skewed and mirrored text is left alone: it is not offered for editing.
     if (!object.upright) continue;
-    object.segments = splitIntoSegments(object);
+    object.segments = splitIntoSegments(engine, object);
     segments.push(...object.segments);
   }
 

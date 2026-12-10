@@ -1,5 +1,6 @@
 import type {
   FailureCode,
+  TextStyle,
   WorkerFailure,
   WorkerRequest,
   WorkerResponse,
@@ -66,6 +67,11 @@ export class PdfClient {
 
   edit(pageIndex: number, runId: number, revision: number, text: string, zoom: number, pixelRatio: number) {
     return this.send<'edit'>({ type: 'edit', pageIndex, runId, revision, text, zoom, pixelRatio });
+  }
+
+  /** Adds a line of new text. `x` and `y` say where its baseline starts, in PDF points from the page's top-left corner. */
+  addText(pageIndex: number, x: number, y: number, text: string, style: TextStyle, zoom: number, pixelRatio: number) {
+    return this.send<'addText'>({ type: 'addText', pageIndex, x, y, text, style, zoom, pixelRatio });
   }
 
   /** Takes back the latest edit. */

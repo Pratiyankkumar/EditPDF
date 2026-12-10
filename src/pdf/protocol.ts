@@ -1,4 +1,4 @@
-import type { FontFamily } from './fonts.ts';
+import type { FontFamily } from './catalogue.ts';
 
 /** Size of a page in PDF points. */
 export interface PageSize {
@@ -21,9 +21,23 @@ export interface RunView {
   baseline: number;
   fontSize: number;
   family: FontFamily;
+  /** Set when the text is in one of the editor's own fonts: the id of that font in the catalogue. */
+  fontId?: string;
   bold: boolean;
   italic: boolean;
   /** CSS colour of the text. */
+  color: string;
+}
+
+/** How new text should look. */
+export interface TextStyle {
+  /** The id of a font family in the catalogue. */
+  fontId: string;
+  bold: boolean;
+  italic: boolean;
+  /** Size in PDF points. */
+  size: number;
+  /** Written as #rrggbb. */
   color: string;
 }
 
@@ -68,6 +82,17 @@ export type WorkerRequest =
       zoom: number;
       pixelRatio: number;
     }
+  | {
+      type: 'addText';
+      pageIndex: number;
+      /** Where the text's baseline starts, in PDF points from the top-left corner of the page as shown. */
+      x: number;
+      y: number;
+      text: string;
+      style: TextStyle;
+      zoom: number;
+      pixelRatio: number;
+    }
   | { type: 'undo' }
   | { type: 'redo' }
   | { type: 'save' };
@@ -76,6 +101,7 @@ export interface WorkerResults {
   open: { pages: PageSize[]; history: HistoryState };
   page: PageSnapshot;
   edit: { summary: EditSummary; snapshot: PageSnapshot; history: HistoryState };
+  addText: { snapshot: PageSnapshot; history: HistoryState };
   /** `pageIndex` is the page that changed, or null when there was nothing to undo or redo. */
   undo: { pageIndex: number | null; history: HistoryState };
   redo: { pageIndex: number | null; history: HistoryState };
