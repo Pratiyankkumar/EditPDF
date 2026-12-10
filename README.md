@@ -22,6 +22,20 @@ npm run lint
 `node scripts/edit-cli.ts <in.pdf> --list` prints the editable lines of a PDF, and
 `node scripts/edit-cli.ts <in.pdf> <out.pdf> "<line text>" "<new text>"` applies one edit, using the same code as the app.
 
+## How it goes online
+
+The site is plain files, served by GitHub Pages. `.github/workflows/site.yml` does the work:
+
+- On every pull request it runs the lint, the tests and the build.
+- When a change reaches `main` it does the same, then puts the built site up. Nothing goes online if a check fails.
+
+The build is told which folder the site is served from, and every link follows it: `/EditPDF/` on the free `github.io` address, or `/` on a domain of its own. To try that on this machine:
+
+```bash
+npm run build -- --base /EditPDF/
+npx vite preview --base /EditPDF/
+```
+
 ## How an edit works
 
 1. Text is stored in a PDF as scattered fragments. `src/pdf/analysis.ts` regroups them into lines the user can click, and guesses from the surrounding lines whether each one is left-aligned, right-aligned or centred, so that an edited price stays lined up with its column.

@@ -1,0 +1,64 @@
+# Checks every change, and puts the site on GitHub Pages when a change reaches main.
+name: Site
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Lets the site be put up again by hand, from the Actions tab.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Check and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+
+      # Asks GitHub where the site lives, so its links can be built to match:
+      # under /EditPDF/ on the free address, or at the top of a domain of its own.
+      - name: Find the site's address
+        id: pages
+        if: github.ref == 'refs/heads/main'
+        uses: actions/configure-pages@v6
+
+      # On a pull request there is no address to ask for, and the site is built as if at the top of one.
+      - name: Build
+        run: npm run build -- --base "${{ steps.pages.outputs.base_path }}/"
+
+      - name: Keep the built site for the deploy job
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    name: Put the site up
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # One deploy at a time. A deploy under way is left to finish, so the site is never half put up.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
