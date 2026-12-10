@@ -42,6 +42,20 @@ The Add text tool puts a new line of text on top of a page, in a chosen font, si
 
 Only writing that runs left to right with unjoined letters is supported. Text in scripts that join or reorder their letters, such as Hindi or Arabic, is turned away rather than drawn wrongly.
 
+## How moving text works
+
+Any line can be dragged to another place on its page, in either tool. New text can also be dragged by the handle beside it while it is still being typed.
+
+1. `src/components/drag.ts` follows the pointer from a press until it is let go. A press that travels less than a few pixels stays an ordinary click, which edits the line.
+2. While a line is dragged, a picture of it follows the pointer (`src/components/RunGhost.tsx`). Nothing in the PDF changes until it is dropped.
+3. `src/pdf/move.ts` then shifts the line's text objects by the distance dragged. The text itself, and its font, are untouched.
+4. The move goes through the same save, read back and compare step as an edit, with two parts of the page left out of the comparison: where the line was, and where it is now. It is one step in the undo history.
+5. Text added with the editor is labelled in the PDF (a marked-content tag, `EditPDFText`). That is how it is still known as the editor's own after the file is saved and opened again, so it stays within reach while the Add text tool is on.
+
+With the keyboard, Alt and an arrow key move the line in focus by one point, or by ten with Shift.
+
+A line that the file stores together with other text, in a single text object, cannot be moved on its own yet. It can still be edited.
+
 ## Licence
 
 EditPDF is released under the MIT licence (`LICENSE`).

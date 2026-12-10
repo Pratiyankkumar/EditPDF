@@ -56,9 +56,9 @@ export function Toolbar({
   const larger = zoomIn(zoom);
   const percent = zoomPercent(zoom);
 
-  let hint = 'Click any text to edit it. Enter saves, Esc cancels.';
+  let hint = 'Click text to edit it, or drag it to move it.';
   if (unsaved) hint = 'Edited · not downloaded yet';
-  else if (tool === 'add-text') hint = 'Click where the new text should go. Enter adds it, Esc cancels.';
+  else if (tool === 'add-text') hint = 'Click where the new text should go. Enter adds it, then drag it to move it.';
 
   return (
     <header className="toolbar">

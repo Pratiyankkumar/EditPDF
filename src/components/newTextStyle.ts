@@ -39,3 +39,10 @@ export function baselineBelowMiddle(style: TextStyle): number {
   if (!metrics) return style.size * 0.3;
   return ((metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2 / 100) * style.size;
 }
+
+/** How wide a line of text will be in a style, in points. */
+export function textWidth(text: string, style: TextStyle): number {
+  const css = fontCss(style, 1);
+  const metrics = measure(text, `${css.fontStyle} ${css.fontWeight} 100px ${css.fontFamily}`);
+  return ((metrics?.width ?? text.length * 60) / 100) * style.size;
+}

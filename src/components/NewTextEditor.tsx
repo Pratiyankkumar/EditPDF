@@ -1,4 +1,5 @@
-import { useEffect, useRef, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { DotsSixVerticalIcon } from '@phosphor-icons/react';
 import type { TextStyle } from '../pdf/protocol.ts';
 import { useWebFont } from '../webFonts.ts';
 import { fontCss, measure } from './newTextStyle.ts';
@@ -21,10 +22,23 @@ interface Props {
   /** Called when the user is done: Enter, or a click anywhere else on the page. */
   onFinish?(): void;
   onCancel?(): void;
+  /** Called when the handle beside the field is pressed, to drag the text somewhere else. */
+  onGrip?(event: ReactPointerEvent): void;
 }
 
 /** A field for typing new text straight onto a page, shown as the text will look once added. */
-export function NewTextEditor({ x, baseline, text, style, zoom, pending, onChange, onFinish, onCancel }: Props) {
+export function NewTextEditor({
+  x,
+  baseline,
+  text,
+  style,
+  zoom,
+  pending,
+  onChange,
+  onFinish,
+  onCancel,
+  onGrip,
+}: Props) {
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const css = fontCss(style, zoom);
@@ -90,6 +104,20 @@ export function NewTextEditor({ x, baseline, text, style, zoom, pending, onChang
 
   return (
     <div ref={root} className={pending ? 'new-text is-pending' : 'new-text'} style={rowStyle}>
+      {onGrip && (
+        <span
+          className="grip new-text-grip"
+          // Level with the middle of the letters, which sit on a line `strut` below the top.
+          style={{ top: strut - css.fontSize * 0.35 }}
+          title="Drag to move"
+          aria-hidden="true"
+          // Typing carries on in the field while it is dragged.
+          onMouseDown={(event) => event.preventDefault()}
+          onPointerDown={onGrip}
+        >
+          <DotsSixVerticalIcon size={14} weight="bold" />
+        </span>
+      )}
       <span className="new-text-strut" style={{ height: strut }} />
       <input
         ref={input}

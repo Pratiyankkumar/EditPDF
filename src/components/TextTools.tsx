@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { CursorTextIcon, TextBIcon, TextItalicIcon, TextTIcon } from '@phosphor-icons/react';
-import { findFamily, FONT_FAMILIES, type FontKind } from '../pdf/catalogue.ts';
+import { findFamily } from '../pdf/catalogue.ts';
 import type { TextStyle } from '../pdf/protocol.ts';
 import { TEXT_COLORS, TEXT_SIZES, type Tool } from '../textTools.ts';
+import { FontPicker } from './FontPicker.tsx';
 
 interface Props {
   tool: Tool;
@@ -13,13 +14,6 @@ interface Props {
 }
 
 const DEFAULT_CUSTOM_COLOR = '#7c3aed';
-
-const KIND_LABELS: ReadonlyArray<{ kind: FontKind; label: string }> = [
-  { kind: 'sans', label: 'Sans serif' },
-  { kind: 'serif', label: 'Serif' },
-  { kind: 'mono', label: 'Typewriter' },
-  { kind: 'handwriting', label: 'Handwriting' },
-];
 
 /** The second row of the toolbar: what a click on the page does, and how new text will look. */
 export function TextTools({ tool, style, onTool, onStyle }: Props) {
@@ -54,23 +48,7 @@ export function TextTools({ tool, style, onTool, onStyle }: Props) {
 
       {adding && (
         <div className="text-style" role="group" aria-label="How new text looks">
-          <select
-            className="field text-style-font"
-            aria-label="Font"
-            title="Font"
-            value={style.fontId}
-            onChange={(event) => onStyle({ fontId: event.target.value })}
-          >
-            {KIND_LABELS.map(({ kind, label }) => (
-              <optgroup key={kind} label={label}>
-                {FONT_FAMILIES.filter((family) => family.kind === kind).map((family) => (
-                  <option key={family.id} value={family.id}>
-                    {family.resembles ? `${family.name} (like ${family.resembles})` : family.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+          <FontPicker value={style.fontId} onChange={(fontId) => onStyle({ fontId })} />
 
           <select
             className="field text-style-size"
