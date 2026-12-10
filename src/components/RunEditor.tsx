@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import type { RunView } from '../pdf/protocol.ts';
+import { useWebFont, webFontFamily } from '../webFonts.ts';
 import { cssFontFamily } from './fontStyle.ts';
 
 interface Props {
@@ -36,7 +37,9 @@ export function RunEditor({ run, background, busy, onCommit, onCancel }: Props) 
     input.current?.select();
   }, []);
 
-  const fontFamily = cssFontFamily(run.family);
+  // Text in one of the editor's own fonts is shown in that font; the field is drawn again once it has loaded.
+  useWebFont(run.fontId, run.bold, run.italic);
+  const fontFamily = run.fontId ? webFontFamily(run.fontId) : cssFontFamily(run.family);
   const fontWeight = run.bold ? 700 : 400;
   const fontStyle = run.italic ? 'italic' : 'normal';
   const font = `${fontStyle} ${fontWeight} ${run.fontSize}px ${fontFamily}`;

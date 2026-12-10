@@ -1,5 +1,6 @@
-import type { CoverageMap, Glyph, Run, Segment, TextObjectInfo } from './analysis.ts';
+import { ADDED_TEXT_MARK, type CoverageMap, type Glyph, type Run, type Segment, type TextObjectInfo } from './analysis.ts';
 import {
+  addMark,
   glyphAdvance,
   readBounds,
   readFontTraits,
@@ -10,7 +11,7 @@ import {
   type Engine,
   type Matrix,
 } from './engine.ts';
-import { chooseSubstitute, type LoadedSubstitute, type SubstituteFonts } from './fonts.ts';
+import { chooseSubstitute, type EmbeddedFonts, type LoadedFont } from './fonts.ts';
 
 const MIN_SPACE_EM = 0.15;
 const MAX_SPACE_EM = 0.6;
@@ -46,7 +47,7 @@ export interface EditContext {
   doc: number;
   page: number;
   coverage: CoverageMap;
-  substitutes: SubstituteFonts;
+  fonts: EmbeddedFonts;
 }
 
 function createTextObject(
@@ -70,6 +71,8 @@ function createTextObject(
     engine.FPDFPageObj_SetFillColor(object, like.color.red, like.color.green, like.color.blue, like.color.alpha);
   }
   if (like.renderMode >= 0) engine.FPDFTextObj_SetTextRenderMode(object, like.renderMode);
+  // Text the editor added stays known as such when it is redrawn.
+  if (like.added) addMark(engine, object, ADDED_TEXT_MARK);
   return object;
 }
 
@@ -191,7 +194,7 @@ function keepAnchor(engine: Engine, run: Run, objects: number[]): void {
  * text cannot be drawn.
  */
 export async function applyRunEdit(context: EditContext, run: Run, rawText: string): Promise<AppliedEdit> {
-  const { engine, page, coverage, substitutes } = context;
+  const { engine, page, coverage, fonts } = context;
   if (!run.editable) throw new Error('This text cannot be edited');
 
   const text = rawText.replace(/[\t\r\n]+/g, ' ').trim();
@@ -200,15 +203,22 @@ export async function applyRunEdit(context: EditContext, run: Run, rawText: stri
   const edited = new Set(run.segments);
   const untouched = owners.flatMap((object) => object.segments.filter((segment) => !edited.has(segment)));
 
-  const drawable = coverage.get(first.fontKey)?.characters ?? new Set<string>();
+  // A font is known to draw the characters the document already uses it for.
+  // A font the editor put in itself is a complete one, and draws all that its file can.
+  const used = coverage.get(first.fontKey)?.characters ?? new Set<string>();
   const needed = [...new Set(text)].filter((char) => char !== ' ');
-  const missingCharacters = needed.filter((char) => !drawable.has(char));
+  let drawable = (char: string) => used.has(char);
+  if (!needed.every(drawable) || (text.includes(' ') && !used.has(' '))) {
+    const whole = await fonts.coverageOf(first.font);
+    if (whole) drawable = (char) => used.has(char) || whole(char);
+  }
+  const missingCharacters = needed.filter((char) => !drawable(char));
 
-  let substitute: LoadedSubstitute | undefined;
+  let substitute: LoadedFont | undefined;
   let substituteName: string | undefined;
   if (missingCharacters.length > 0) {
     const choice = chooseSubstitute(readFontTraits(engine, first.font));
-    substitute = await substitutes.load(choice);
+    substitute = await fonts.load(choice);
     substituteName = choice.displayName;
     const loaded = substitute;
     const unsupported = needed.filter((char) => !loaded.canDraw(char));
@@ -216,7 +226,7 @@ export async function applyRunEdit(context: EditContext, run: Run, rawText: stri
   }
 
   // Everything below is synchronous, so the page is never left half-edited by a failed font load.
-  const spacesAreDrawable = drawable.has(' ') || !text.includes(' ');
+  const spacesAreDrawable = !text.includes(' ') || drawable(' ');
   const outcome: EditOutcome = {
     font: substitute ? 'substitute' : 'original',
     missingCharacters,

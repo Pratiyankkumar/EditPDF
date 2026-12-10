@@ -1,5 +1,6 @@
 import { PdfError } from './pdf/client.ts';
 import type { EditSummary } from './pdf/protocol.ts';
+import { needsShaping } from './pdf/shaping.ts';
 
 export interface Notice {
   kind: 'info' | 'error';
@@ -44,3 +45,40 @@ export function describeEdit(summary: EditSummary): Notice | null {
       `so this line now uses ${summary.substituteName ?? 'a substitute font'}.`,
   };
 }
+
+/** Wording for a failure to add new text. */
+export function describeAddError(error: unknown): string {
+  if (error instanceof PdfError && error.code === 'unsupported-characters') {
+    const characters = listCharacters(error.characters);
+    // Scripts whose letters join or reorder are beyond every font here, so another font would not help.
+    return error.characters.every((char) => needsShaping(char.codePointAt(0) ?? 0))
+      ? `This editor cannot write these characters yet: ${characters}. Remove them to add the line.`
+      : `This font cannot draw these characters: ${characters}. Remove them, or try another font.`;
+  }
+  if (error instanceof PdfError && error.code === 'page-damage') return PAGE_LOCKED_FOR_ADDING;
+  return describeError(error);
+}
+
+/** Wording for a failure to move a line. */
+export function describeMoveError(error: unknown): string {
+  if (error instanceof PdfError && error.code === 'stale-page') {
+    return 'That line changed before it could be moved. Drag it again.';
+  }
+  if (error instanceof PdfError && error.code === 'page-damage') {
+    return (
+      'That line was not moved, because saving it would have altered other parts of this page. ' +
+      'This editor cannot change this page safely yet, so its text is now locked.'
+    );
+  }
+  return describeError(error);
+}
+
+/** Shown when new text is refused on a page that cannot be rewritten safely. */
+export const PAGE_LOCKED_FOR_ADDING =
+  'Nothing can be added to this page yet, because saving it would alter other parts of the page. ' +
+  'Its text is locked for the same reason.';
+
+/** Shown when a line is dragged that cannot be moved without taking other text along. */
+export const LINE_CANNOT_MOVE =
+  'This line cannot be moved on its own yet, because the file stores it together with other text. ' +
+  'It can still be edited.';

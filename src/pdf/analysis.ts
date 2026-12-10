@@ -1,4 +1,6 @@
 import {
+  glyphAdvance,
+  hasMark,
   heap,
   readEmbeddedFontSize,
   readFillColor,
@@ -12,6 +14,9 @@ import {
 } from './engine.ts';
 
 const PAGE_OBJECT_TEXT = 1;
+
+/** The mark the editor puts on text it adds, so the text is known as its own when the file is opened again. */
+export const ADDED_TEXT_MARK = 'EditPDFText';
 
 /** A gap wider than this inside one text object means two separate pieces of text. */
 const SPLIT_GAP_EM = 0.8;
@@ -65,6 +70,8 @@ export interface TextObjectInfo {
   readable: boolean;
   /** False for rotated, skewed or mirrored text. */
   upright: boolean;
+  /** True for text the editor added to the page, as opposed to text the PDF came with. */
+  added: boolean;
 }
 
 /** A stretch of one text object with no large gap inside it. */
@@ -96,6 +103,10 @@ export interface Run {
   bottom: number;
   top: number;
   editable: boolean;
+  /** True when the run is all there is in the objects it is drawn from, so they can be moved without taking other text along. */
+  whole: boolean;
+  /** True for text the editor added to the page. */
+  added: boolean;
 }
 
 export interface PageAnalysis {
@@ -256,6 +267,7 @@ function readTextObjects(engine: Engine, page: number): Map<number, TextObjectIn
       segments: [],
       readable: true,
       upright: a > 0 && d > 0 && Math.abs(b) / scale < 1e-3 && Math.abs(c) / scale < 1e-3,
+      added: hasMark(engine, handle, ADDED_TEXT_MARK),
     });
   }
   return objects;
@@ -295,8 +307,9 @@ function buildSegment(object: TextObjectInfo, glyphs: Glyph[]): Segment | undefi
   };
 }
 
-function splitIntoSegments(object: TextObjectInfo): Segment[] {
+function splitIntoSegments(engine: Engine, object: TextObjectInfo): Segment[] {
   const em = emSize(object);
+  const horizontalScale = Math.hypot(object.matrix[0], object.matrix[1]);
   const segments: Segment[] = [];
   let current: Glyph[] = [];
   let previousInked: Glyph | undefined;
@@ -310,7 +323,14 @@ function splitIntoSegments(object: TextObjectInfo): Segment[] {
   for (const glyph of object.glyphs) {
     if (glyph.char !== ' ') {
       if (previousInked) {
-        const gap = glyph.left - previousInked.right;
+        let gap = glyph.left - previousInked.right;
+        if (gap > SPLIT_GAP_EM * em) {
+          // A narrow letter sits in a wide cell in some fonts, typewriter ones above all, so
+          // the ink can be far apart across an ordinary space. Measured from where the
+          // letter before ends its cell, such a gap is no wider than the space itself.
+          const advance = glyphAdvance(engine, object.font, previousInked.char, object.fontSize) * horizontalScale;
+          if (advance > 0) gap = Math.min(gap, glyph.originX - previousInked.originX - advance);
+        }
         const movedBack = glyph.left < previousInked.left - OVERLAP_EM * em;
         const movedLine = Math.abs(glyph.originY - previousInked.originY) > BASELINE_TOLERANCE_EM * em;
         if (gap > SPLIT_GAP_EM * em || movedBack || movedLine) close();
@@ -385,6 +405,8 @@ function buildRuns(segments: Segment[]): Run[] {
       bottom: Math.min(...group.map((segment) => segment.bottom)),
       top: Math.max(...group.map((segment) => segment.top)),
       editable: [...owners].every((object) => object.readable),
+      whole: [...owners].every((object) => object.segments.every((segment) => group.includes(segment))),
+      added: [...owners].every((object) => object.added),
     };
   });
 
@@ -532,7 +554,7 @@ export function analysePage(engine: Engine, page: number, textPage: number): Pag
   for (const object of objects.values()) {
     // Rotated, skewed and mirrored text is left alone: it is not offered for editing.
     if (!object.upright) continue;
-    object.segments = splitIntoSegments(object);
+    object.segments = splitIntoSegments(engine, object);
     segments.push(...object.segments);
   }
 

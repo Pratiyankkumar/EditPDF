@@ -1,6 +1,8 @@
+import { placeText, prepareText, type TextPosition } from './add.ts';
 import { addPageCoverage, analysePage, emSize, type CoverageMap, type PageAnalysis, type Run } from './analysis.ts';
 import { countChangedPixels, type PixelRect } from './compare.ts';
 import { applyRunEdit, UnsupportedCharactersError, type EditOutcome } from './edit.ts';
+import { applyRunMove, type MoveDistance } from './move.ts';
 import {
   openDocument,
   pageToView,
@@ -11,8 +13,9 @@ import {
   type Engine,
   type OpenDocument,
 } from './engine.ts';
-import { classifyFont, SubstituteFonts, type FontLoader, type FontStyle } from './fonts.ts';
-import type { HistoryState, PageSize, PageSnapshot, RunView } from './protocol.ts';
+import { recogniseFace } from './catalogue.ts';
+import { classifyFont, EmbeddedFonts, FontFiles, type FontLoader, type FontStyle } from './fonts.ts';
+import type { HistoryState, PageSize, PageSnapshot, RunView, TextStyle } from './protocol.ts';
 
 /** Largest image the editor will render for one page, in pixels. */
 const MAX_PAGE_PIXELS = 24_000_000;
@@ -80,12 +83,12 @@ export interface SessionOptions {
 export class DocumentSession {
   readonly pageSizes: PageSize[];
   private readonly engine: Engine;
-  private readonly loadFont: FontLoader;
+  private readonly fontFiles: FontFiles;
   private document: OpenDocument;
-  private substitutes: SubstituteFonts;
+  private fonts: EmbeddedFonts;
   private readonly coverage: CoverageMap = new Map();
   private readonly pages = new Map<number, LoadedPage>();
-  private readonly styleByFontKey = new Map<string, FontStyle>();
+  private readonly styleByFontKey = new Map<string, FontStyle & { fontId?: string }>();
   /** Pages where an edit was refused because rewriting the page damages it, with how many pixels changed. */
   private readonly damagedByEditing = new Map<number, number>();
 
@@ -110,9 +113,9 @@ export class DocumentSession {
     options: SessionOptions,
   ) {
     this.engine = engine;
-    this.loadFont = loadFont;
+    this.fontFiles = new FontFiles(loadFont);
     this.document = document;
-    this.substitutes = new SubstituteFonts(engine, document.doc, loadFont);
+    this.fonts = new EmbeddedFonts(engine, document.doc, this.fontFiles);
     this.currentBytes = bytes;
     this.historyBytes = options.historyBytes ?? DEFAULT_HISTORY_BYTES;
 
@@ -186,7 +189,12 @@ export class DocumentSession {
 
     let style = this.styleByFontKey.get(object.fontKey);
     if (!style) {
-      style = classifyFont(readFontTraits(this.engine, object.font));
+      const traits = readFontTraits(this.engine, object.font);
+      const face = recogniseFace(traits.name);
+      // One of the editor's own fonts is described exactly; any other is judged by its name and flags.
+      style = face
+        ? { family: face.family, bold: face.bold, italic: face.italic, fontId: face.familyId }
+        : classifyFont(traits);
       this.styleByFontKey.set(object.fontKey, style);
     }
     const color = object.color ?? { red: 0, green: 0, blue: 0, alpha: 255 };
@@ -195,6 +203,8 @@ export class DocumentSession {
       id: run.id,
       text: run.text,
       editable: run.editable && !locked,
+      movable: run.editable && run.whole && !locked,
+      added: run.added,
       anchor: run.anchor,
       x: Math.min(topLeft.x, bottomRight.x),
       y: Math.min(topLeft.y, bottomRight.y),
@@ -203,6 +213,7 @@ export class DocumentSession {
       baseline: baseline.y,
       fontSize: em * zoom,
       family: style.family,
+      fontId: style.fontId,
       bold: style.bold,
       italic: style.italic,
       color: `rgba(${color.red}, ${color.green}, ${color.blue}, ${(color.alpha / 255).toFixed(3)})`,
@@ -246,14 +257,14 @@ export class DocumentSession {
 
   /**
    * Reads a page back from saved bytes and counts the pixels that differ from
-   * `reference` outside the area an edit redrew. The page is opened afresh
+   * `reference` outside the areas an edit redrew. The page is opened afresh
    * because the damage a save can do only shows once the file is read again.
    */
   private countCollateralChanges(
     saved: Uint8Array,
     pageIndex: number,
     reference: Uint8ClampedArray,
-    area: Bounds,
+    areas: Bounds[],
     margin: number,
   ): number {
     const { engine } = this;
@@ -263,16 +274,18 @@ export class DocumentSession {
       const page = engine.FPDF_LoadPage(reopened.doc, pageIndex);
       if (!page) throw new Error('The edited page could not be read back');
       try {
-        const corners = [
-          pageToView(engine, page, width, height, area.left - margin, area.top + margin),
-          pageToView(engine, page, width, height, area.right + margin, area.bottom - margin),
-        ];
-        const ignore: PixelRect = {
-          left: Math.floor(Math.min(corners[0].x, corners[1].x)) - CHECK_MARGIN_PIXELS,
-          top: Math.floor(Math.min(corners[0].y, corners[1].y)) - CHECK_MARGIN_PIXELS,
-          right: Math.ceil(Math.max(corners[0].x, corners[1].x)) + CHECK_MARGIN_PIXELS,
-          bottom: Math.ceil(Math.max(corners[0].y, corners[1].y)) + CHECK_MARGIN_PIXELS,
-        };
+        const ignore = areas.map((area): PixelRect => {
+          const corners = [
+            pageToView(engine, page, width, height, area.left - margin, area.top + margin),
+            pageToView(engine, page, width, height, area.right + margin, area.bottom - margin),
+          ];
+          return {
+            left: Math.floor(Math.min(corners[0].x, corners[1].x)) - CHECK_MARGIN_PIXELS,
+            top: Math.floor(Math.min(corners[0].y, corners[1].y)) - CHECK_MARGIN_PIXELS,
+            right: Math.ceil(Math.max(corners[0].x, corners[1].x)) + CHECK_MARGIN_PIXELS,
+            bottom: Math.ceil(Math.max(corners[0].y, corners[1].y)) + CHECK_MARGIN_PIXELS,
+          };
+        });
         return countChangedPixels(reference, renderPage(engine, page, width, height), width, height, ignore);
       } finally {
         engine.FPDF_ClosePage(page);
@@ -291,30 +304,109 @@ export class DocumentSession {
     const page = this.loadPage(pageIndex);
     const run = page.revision === revision ? this.analyse(page).runs[runId] : undefined;
     if (!run) throw new StalePageError();
-    const knownDamage = this.damagedByEditing.get(pageIndex);
-    if (knownDamage !== undefined) throw new PageDamageError(knownDamage);
 
-    const before: HistoryStep = { bytes: this.save(), stateId: this.stateId, pageIndex };
-    const checkSize = this.checkSize(pageIndex);
-    const reference = renderPage(this.engine, page.handle, checkSize.width, checkSize.height);
     const margin = CHECK_MARGIN_EM * emSize(run.segments[0].object);
-    try {
+    return this.change(pageIndex, margin, async () => {
       const { outcome, area } = await applyRunEdit(
         {
           engine: this.engine,
           doc: this.document.doc,
           page: page.handle,
           coverage: this.coverage,
-          substitutes: this.substitutes,
+          fonts: this.fonts,
         },
         run,
         text,
       );
+      return { value: outcome, areas: [area] };
+    });
+  }
+
+  /**
+   * Moves one run to another place on its page. `revision` must match the
+   * snapshot the run came from, and `by` is measured in PDF points as the
+   * reader sees the page. Throws PageDamageError, leaving the document as it
+   * was, if the saved page would differ anywhere but where the text was and is.
+   */
+  async move(pageIndex: number, runId: number, revision: number, by: MoveDistance): Promise<void> {
+    const page = this.loadPage(pageIndex);
+    const run = page.revision === revision ? this.analyse(page).runs[runId] : undefined;
+    if (!run) throw new StalePageError();
+    // Checked first: a run that cannot be moved is turned away with the document untouched.
+    if (!run.editable || !run.whole) throw new Error('This text cannot be moved on its own');
+
+    const size = this.pageSizes[pageIndex];
+    const margin = CHECK_MARGIN_EM * emSize(run.segments[0].object);
+    await this.change(pageIndex, margin, async () => {
+      const areas = applyRunMove(
+        { engine: this.engine, page: page.handle, viewWidth: size.width, viewHeight: size.height },
+        run,
+        by,
+      );
+      return { value: undefined, areas };
+    });
+  }
+
+  /**
+   * Adds a line of new text on top of a page. `at` is where its baseline
+   * starts, in PDF points from the top-left corner of the page as shown.
+   * Throws PageDamageError, leaving the document as it was, if the saved page
+   * would differ anywhere other than the new text.
+   */
+  async addText(pageIndex: number, at: TextPosition, text: string, style: TextStyle): Promise<void> {
+    const page = this.loadPage(pageIndex);
+    const knownDamage = this.damagedByEditing.get(pageIndex);
+    if (knownDamage !== undefined) throw new PageDamageError(knownDamage);
+    // Done first: text that cannot be drawn is turned away with the document untouched.
+    const prepared = await prepareText(this.fonts, text, style);
+
+    const size = this.pageSizes[pageIndex];
+    await this.change(pageIndex, CHECK_MARGIN_EM * prepared.size, async () => {
+      const area = placeText(
+        {
+          engine: this.engine,
+          doc: this.document.doc,
+          page: page.handle,
+          viewWidth: size.width,
+          viewHeight: size.height,
+        },
+        prepared,
+        at,
+      );
+      return { value: undefined, areas: [area] };
+    });
+  }
+
+  /**
+   * Makes one change to a page as a single step that undo can take back.
+   * `apply` alters the page and reports the areas it redrew. The page is then
+   * saved, read back and compared with how it looked before: if anything
+   * further than `margin` from those areas came out different, the change is
+   * abandoned, the document is put back and PageDamageError is thrown.
+   */
+  private async change<T>(
+    pageIndex: number,
+    margin: number,
+    apply: () => Promise<{ value: T; areas: Bounds[] }>,
+  ): Promise<T> {
+    const page = this.loadPage(pageIndex);
+    const knownDamage = this.damagedByEditing.get(pageIndex);
+    if (knownDamage !== undefined) throw new PageDamageError(knownDamage);
+
+    const before: HistoryStep = {
+      bytes: this.save(),
+      stateId: this.stateId,
+      pageIndex,
+    };
+    const checkSize = this.checkSize(pageIndex);
+    const reference = renderPage(this.engine, page.handle, checkSize.width, checkSize.height);
+    try {
+      const { value, areas } = await apply();
       if (!this.engine.FPDFPage_GenerateContent(page.handle)) {
         throw new Error('The page could not be rewritten');
       }
       const saved = saveDocument(this.engine, this.document.doc);
-      const changedPixels = this.countCollateralChanges(saved, pageIndex, reference, area, margin);
+      const changedPixels = this.countCollateralChanges(saved, pageIndex, reference, areas, margin);
       if (changedPixels > 0) throw new PageDamageError(changedPixels);
       page.revision = this.nextRevision++;
       page.analysis = undefined;
@@ -323,13 +415,13 @@ export class DocumentSession {
       this.past.push(before);
       this.future.length = 0;
       this.trimHistory();
-      return outcome;
+      return value;
     } catch (error) {
       // An unsupported-characters failure happens before anything is changed.
-      // Any other failure may have left the page half-edited, so the document
+      // Any other failure may have left the page half-changed, so the document
       // is put back exactly as it was before the attempt.
       if (!(error instanceof UnsupportedCharactersError)) {
-        // Rewriting this page damages it whichever line is edited, so all of its text is locked.
+        // Rewriting this page damages it whatever the change, so all of it is locked.
         if (error instanceof PageDamageError) this.damagedByEditing.set(pageIndex, error.changedPixels);
         try {
           this.restore(before);
@@ -372,7 +464,7 @@ export class DocumentSession {
     const next = openDocument(this.engine, step.bytes);
     this.closeDocument();
     this.document = next;
-    this.substitutes = new SubstituteFonts(this.engine, next.doc, this.loadFont);
+    this.fonts = new EmbeddedFonts(this.engine, next.doc, this.fontFiles);
     this.currentBytes = step.bytes;
     this.stateId = step.stateId;
   }
@@ -398,7 +490,7 @@ export class DocumentSession {
   private closeDocument(): void {
     for (const page of this.pages.values()) this.engine.FPDF_ClosePage(page.handle);
     this.pages.clear();
-    this.substitutes.dispose();
+    this.fonts.dispose();
     this.document.close();
   }
 

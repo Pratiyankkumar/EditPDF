@@ -67,6 +67,18 @@ async function handle(request: WorkerRequest): Promise<Handled<WorkerRequest['ty
       const snapshot = current.snapshot(request.pageIndex, request.zoom, request.pixelRatio);
       return { result: { summary: outcome, snapshot, history: current.history }, transfer: [snapshot.pixels] };
     }
+    case 'addText': {
+      const current = requireSession();
+      await current.addText(request.pageIndex, { x: request.x, y: request.y }, request.text, request.style);
+      const snapshot = current.snapshot(request.pageIndex, request.zoom, request.pixelRatio);
+      return { result: { snapshot, history: current.history }, transfer: [snapshot.pixels] };
+    }
+    case 'move': {
+      const current = requireSession();
+      await current.move(request.pageIndex, request.runId, request.revision, { dx: request.dx, dy: request.dy });
+      const snapshot = current.snapshot(request.pageIndex, request.zoom, request.pixelRatio);
+      return { result: { snapshot, history: current.history }, transfer: [snapshot.pixels] };
+    }
     case 'undo':
     case 'redo': {
       const current = requireSession();
