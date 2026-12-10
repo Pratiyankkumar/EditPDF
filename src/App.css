@@ -137,13 +137,20 @@
   left: 0;
   z-index: 10;
   display: flex;
+  flex-direction: column;
+  height: var(--toolbar-height);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.toolbar-main {
+  display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: var(--spacing-200);
-  height: var(--toolbar-height);
+  height: var(--toolbar-main-height);
   padding: 0 var(--spacing-200);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
 }
 
 .toolbar-home {
@@ -193,6 +200,157 @@
   width: var(--spacing-700);
   padding: 0;
   font-variant-numeric: tabular-nums;
+}
+
+/* The tools row: what a click on the page does, and how new text will look. */
+
+.toolbar-tools {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--spacing-200);
+  min-height: 0;
+  padding: 0 var(--spacing-200);
+  border-top: 1px solid var(--color-border);
+  /* On a narrow screen the row scrolls sideways rather than wrapping over the page. */
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tool-switch {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--spacing-25);
+  padding: var(--spacing-25);
+  border-radius: var(--radius);
+  background: var(--color-canvas);
+}
+
+.tool {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-75);
+  height: 32px;
+  padding: 0 var(--spacing-100);
+  border: 0;
+  /* The switch's corner radius, less the gap between it and the button. */
+  border-radius: calc(var(--radius) - var(--spacing-25));
+  background: transparent;
+  color: var(--color-text-muted);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tool:hover {
+  color: var(--color-text);
+}
+
+.tool.is-active {
+  background: var(--color-surface);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.16);
+  color: var(--color-text);
+}
+
+.tool:focus-visible,
+.field:focus-visible,
+.swatch:focus-visible,
+.swatch-custom:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.text-style {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--spacing-100);
+}
+
+.text-style-group {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-50);
+}
+
+.field {
+  height: 32px;
+  padding: 0 var(--spacing-75);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.field:hover {
+  border-color: #b4bac3;
+}
+
+.text-style-font {
+  width: 220px;
+}
+
+.toolbar-tools .button {
+  height: 32px;
+}
+
+.toolbar-tools .button.is-icon {
+  width: 32px;
+}
+
+.button.is-on,
+.button.is-on:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+/* A colour to choose: a disc of that colour, ringed when it is the one in use. */
+.swatch {
+  width: 24px;
+  height: 24px;
+  margin: var(--spacing-25);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: currentColor;
+  box-shadow: inset 0 0 0 1px rgba(16, 24, 40, 0.16);
+  cursor: pointer;
+}
+
+.swatch.is-on,
+.swatch-custom.is-on {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* The browser's own colour picker, trimmed to look like the discs beside it. */
+.swatch-custom {
+  width: 24px;
+  height: 24px;
+  margin: var(--spacing-25);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: none;
+  cursor: pointer;
+  appearance: none;
+}
+
+.swatch-custom::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.swatch-custom::-webkit-color-swatch {
+  border: 0;
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 1px rgba(16, 24, 40, 0.16);
+}
+
+.swatch-custom::-moz-color-swatch {
+  border: 0;
+  border-radius: var(--radius-full);
 }
 
 /* Pages */
@@ -283,6 +441,61 @@
 
 .run-editor[aria-busy='true'] {
   opacity: 0.7;
+}
+
+/* Adding new text */
+
+.page.is-adding {
+  cursor: text;
+}
+
+/* While adding, a click on a line of the page places new text there instead of editing the line. */
+.page.is-adding .run {
+  pointer-events: none;
+}
+
+/*
+ * A row whose two children share a baseline: a strut, whose baseline is its
+ * bottom edge, and the field. That puts the text's baseline a known distance
+ * below the top of the row, whatever the font.
+ */
+.new-text {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: baseline;
+  /* Only the field itself takes clicks; the room above it belongs to the page. */
+  pointer-events: none;
+}
+
+.new-text-strut {
+  flex-shrink: 0;
+  width: 0;
+}
+
+.new-text-input {
+  flex-shrink: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 2px;
+  /* See-through, so the text is seen over the page exactly as it will be saved. */
+  background: transparent;
+  line-height: normal;
+  /* The PDF sets one letter after another, with no pair adjustments or joined letters, so the preview does too. */
+  font-kerning: none;
+  font-variant-ligatures: none;
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+  pointer-events: auto;
+}
+
+.new-text-input::placeholder {
+  color: var(--color-text-muted);
+  opacity: 0.7;
+}
+
+.new-text.is-pending .new-text-input {
+  outline: 1px dashed var(--color-text-muted);
 }
 
 /* Messages */

@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { describeEdit, describeError, type Notice } from '../messages.ts';
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { describeAddError, describeEdit, describeError, PAGE_LOCKED_FOR_ADDING, type Notice } from '../messages.ts';
 import { PdfError, type PdfClient } from '../pdf/client.ts';
-import type { HistoryState, PageSize, PageSnapshot, RunView } from '../pdf/protocol.ts';
+import type { HistoryState, PageSize, PageSnapshot, RunView, TextStyle } from '../pdf/protocol.ts';
+import type { Tool } from '../textTools.ts';
+import { NewTextEditor } from './NewTextEditor.tsx';
+import { baselineBelowMiddle } from './newTextStyle.ts';
 import { pageElementId } from './pageElement.ts';
 import { RunEditor } from './RunEditor.tsx';
 
@@ -17,6 +20,10 @@ interface Props {
   version: number;
   /** True when this page is the one the latest undo or redo changed. */
   changedByLatestStep: boolean;
+  /** What a click on the page does. */
+  tool: Tool;
+  /** How text added to the page will look. */
+  textStyle: TextStyle;
   onNotice(notice: Notice | null): void;
   onEdited(history: HistoryState): void;
   /** Called when the pages on screen may no longer match the document. */
@@ -27,6 +34,22 @@ interface Editing {
   run: RunView;
   background: string;
 }
+
+/** New text on its way onto the page. Positions are in PDF points from the page's top-left corner. */
+interface NewText {
+  id: number;
+  /** Where the baseline starts. */
+  x: number;
+  baseline: number;
+  text: string;
+}
+
+/** New text that has been typed and is being added to the PDF. */
+interface PendingText extends NewText {
+  style: TextStyle;
+}
+
+let nextNewTextId = 1;
 
 /** Reads the page colour just left of a run, to paint behind the text field. */
 function sampleBackground(canvas: HTMLCanvasElement | null, run: RunView, cssWidth: number): string {
@@ -68,6 +91,8 @@ export function PageView({
   pixelRatio,
   version,
   changedByLatestStep,
+  tool,
+  textStyle,
   onNotice,
   onEdited,
   onOutOfDate,
@@ -81,6 +106,8 @@ export function PageView({
   const [failed, setFailed] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<NewText | null>(null);
+  const [pending, setPending] = useState<PendingText[]>([]);
   // What is on screen now, and which request it answered, for use outside rendering.
   const shown = useRef<PageSnapshot | null>(null);
   const shownFor = useRef('');
@@ -177,14 +204,73 @@ export function PageView({
     }
   };
 
+  const adding = tool === 'add-text';
+
+  const addText = async (added: PendingText) => {
+    setPending((current) => [...current, added]);
+    try {
+      const result = await client.addText(pageIndex, added.x, added.baseline, added.text, added.style, zoom, pixelRatio);
+      show(result.snapshot, zoom);
+      onEdited(result.history);
+    } catch (error) {
+      onNotice({ kind: 'error', text: describeAddError(error) });
+      if (error instanceof PdfError && error.code === 'unsupported-characters') {
+        // The page is untouched, so the text is handed back to be fixed, unless more is already being typed.
+        setDraft((current) => current ?? { id: added.id, x: added.x, baseline: added.baseline, text: added.text });
+      } else {
+        onOutOfDate();
+      }
+    } finally {
+      setPending((current) => current.filter((other) => other.id !== added.id));
+    }
+  };
+
+  /** Hands the text being typed over to the PDF, or drops it if nothing was typed. */
+  const finishDraft = () => {
+    if (!draft) return;
+    setDraft(null);
+    if (draft.text.trim() === '') return;
+    onNotice(null);
+    void addText({ ...draft, style: textStyle });
+  };
+
+  // Putting the tool away finishes whatever was being typed with it.
+  const finishWhenToolChanges = useRef(finishDraft);
+  useEffect(() => {
+    finishWhenToolChanges.current = finishDraft;
+  });
+  useEffect(() => {
+    if (!adding) finishWhenToolChanges.current();
+  }, [adding]);
+
+  const handlePageClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!adding || !snapshot) return;
+    // A click in a field that is open, or one still being added, is not a request for a new one.
+    if (event.target instanceof Element && event.target.closest('.new-text')) return;
+    if (snapshot.locked) {
+      onNotice({ kind: 'error', text: PAGE_LOCKED_FOR_ADDING });
+      return;
+    }
+    onNotice(null);
+    const box = event.currentTarget.getBoundingClientRect();
+    setDraft({
+      id: nextNewTextId++,
+      x: (event.clientX - box.left) / zoom,
+      // The click marks the middle of the line, as the text cursor does.
+      baseline: (event.clientY - box.top) / zoom + baselineBelowMiddle(textStyle),
+      text: '',
+    });
+  };
+
   return (
     <div
       ref={container}
       id={pageElementId(pageIndex)}
-      className="page"
+      className={adding ? 'page is-adding' : 'page'}
       style={{ width: cssWidth, height: cssHeight }}
       aria-label={`Page ${pageIndex + 1} of ${pageCount}`}
       role="group"
+      onClick={handlePageClick}
     >
       <canvas ref={canvas} className="page-image" />
       {!snapshot && <div className="page-placeholder">{failed ? 'This page could not be shown.' : 'Loading page…'}</div>}
@@ -232,6 +318,34 @@ export function PageView({
             />
           )}
         </div>
+      )}
+      {pending.map((added) => (
+        <NewTextEditor
+          key={added.id}
+          x={added.x * zoom}
+          baseline={added.baseline * zoom}
+          text={added.text}
+          style={added.style}
+          zoom={zoom}
+          pending
+        />
+      ))}
+      {draft && (
+        <NewTextEditor
+          key={draft.id}
+          x={draft.x * zoom}
+          baseline={draft.baseline * zoom}
+          text={draft.text}
+          style={textStyle}
+          zoom={zoom}
+          pending={false}
+          onChange={(text) => setDraft((current) => (current?.id === draft.id ? { ...current, text } : current))}
+          onFinish={finishDraft}
+          onCancel={() => {
+            onNotice(null);
+            setDraft(null);
+          }}
+        />
       )}
     </div>
   );

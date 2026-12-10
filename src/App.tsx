@@ -6,7 +6,9 @@ import { PageView } from './components/PageView.tsx';
 import { Toolbar } from './components/Toolbar.tsx';
 import { describeError, type Notice } from './messages.ts';
 import { PdfClient } from './pdf/client.ts';
-import type { HistoryState, PageSize } from './pdf/protocol.ts';
+import type { HistoryState, PageSize, TextStyle } from './pdf/protocol.ts';
+import { DEFAULT_TEXT_STYLE, type Tool } from './textTools.ts';
+import { loadWebFont } from './webFonts.ts';
 import { fitZoom } from './zoom.ts';
 
 interface OpenDocument {
@@ -87,6 +89,8 @@ export default function App() {
   const [step, setStep] = useState(NO_STEP);
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [tool, setTool] = useState<Tool>('edit-text');
+  const [textStyle, setTextStyle] = useState<TextStyle>(DEFAULT_TEXT_STYLE);
 
   const open = useCallback(
     async (name: string, readBytes: () => Promise<ArrayBuffer>) => {
@@ -196,6 +200,23 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [hasDocument, stepHistory]);
 
+  // The font for new text is fetched as soon as it is chosen, so it is there by the time the page is clicked.
+  const addingText = hasDocument && tool === 'add-text';
+  useEffect(() => {
+    // A failed download only means the text is typed in a system font; it is saved in the chosen one regardless.
+    if (addingText) loadWebFont(textStyle.fontId, textStyle.bold, textStyle.italic).catch(() => undefined);
+  }, [addingText, textStyle.fontId, textStyle.bold, textStyle.italic]);
+
+  // Esc puts the Add text tool away. While text is being typed, Esc belongs to its field instead.
+  useEffect(() => {
+    if (!addingText) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isTyping(event.target)) setTool('edit-text');
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [addingText]);
+
   // Dropping a PDF anywhere on the window opens it.
   useEffect(() => {
     const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
@@ -271,6 +292,10 @@ export default function App() {
             zoom={openDocument.zoom}
             opening={opening}
             saving={saving}
+            tool={tool}
+            textStyle={textStyle}
+            onTool={setTool}
+            onTextStyle={(change) => setTextStyle((current) => ({ ...current, ...change }))}
             onUndo={() => void stepHistory('undo')}
             onRedo={() => void stepHistory('redo')}
             onZoom={setZoom}
@@ -290,6 +315,8 @@ export default function App() {
                 pixelRatio={openDocument.pixelRatio}
                 version={step.version}
                 changedByLatestStep={step.pageIndex === pageIndex}
+                tool={tool}
+                textStyle={textStyle}
                 onNotice={setNotice}
                 onEdited={setHistory}
                 onOutOfDate={refreshPages}

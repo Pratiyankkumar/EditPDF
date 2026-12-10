@@ -30,8 +30,31 @@ npm run lint
 4. Saving an edit means PDFium rewrites the whole page, and on some PDFs that changes how other things on the page look (see-through shapes turning solid, for one). So after every edit the session reads the page back from the saved bytes and compares it with how it looked before (`src/pdf/compare.ts`). If anything away from the edited text differs, the edit is undone and refused, and the text of that page is locked.
 5. Undo keeps a copy of the whole document from before each edit (up to 256 MB in total), so undoing gives back exactly the earlier file; undoing everything gives back the original file byte for byte.
 
+## How adding text works
+
+The Add text tool puts a new line of text on top of a page, in a chosen font, size and colour.
+
+1. `src/pdf/catalogue.ts` lists the fonts on offer: ten families, 38 font files, all in `public/fonts`. The same list feeds the font menu and the PDF code.
+2. While it is typed, the text is shown on the page in the real font (`src/webFonts.ts`, `src/components/NewTextEditor.tsx`), at the spot and size it will have once saved.
+3. `src/pdf/add.ts` embeds the font file in the PDF and places the text. It is written upright as the reader sees the page, even when the page is stored sideways. Each font style used adds its whole file to the PDF, from about 80 KB to 800 KB.
+4. The change then goes through the same save, read back and compare step as an edit, and the same undo history. A page that cannot be rewritten safely refuses added text too.
+5. Added text can be edited afterwards like any other line, and keeps its font: a font the editor embedded itself is recognised by name and size, and is known to hold every letter of its file.
+
+Only writing that runs left to right with unjoined letters is supported. Text in scripts that join or reorder their letters, such as Hindi or Arabic, is turned away rather than drawn wrongly.
+
 ## Licence
 
 EditPDF is released under the MIT licence (`LICENSE`).
 
-The substitute fonts in `public/fonts` are the Liberation fonts, under the SIL Open Font License (`public/fonts/LICENSE.txt`).
+The fonts in `public/fonts` are not part of that licence. Each is under the SIL Open Font License 1.1, and is included unmodified. The licence of each family is in `public/fonts/licenses`:
+
+| Family | Stands in for | Licence file |
+| --- | --- | --- |
+| Liberation Sans, Serif and Mono | Arial, Times New Roman, Courier New | `Liberation.txt` |
+| Carlito | Calibri | `Carlito.txt` |
+| Caladea | Cambria | `Caladea.txt` |
+| Roboto | | `Roboto.txt` |
+| Open Sans | | `OpenSans.txt` |
+| Poppins | | `Poppins.txt` |
+| Playfair Display | | `PlayfairDisplay.txt` |
+| Caveat | | `Caveat.txt` |

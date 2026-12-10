@@ -13,7 +13,10 @@
   --color-error-soft: #fdecec;
   --shadow-page: 0 1px 3px rgba(16, 24, 40, 0.12), 0 8px 24px rgba(16, 24, 40, 0.08);
   --radius: 8px;
-  --toolbar-height: 56px;
+  /* The toolbar has two rows: the document's own, and the tools. */
+  --toolbar-main-height: 56px;
+  --toolbar-tools-height: 48px;
+  --toolbar-height: calc(var(--toolbar-main-height) + var(--toolbar-tools-height));
 
   color: var(--color-text);
   background: var(--color-canvas);
@@ -29,7 +32,8 @@ body {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
 }
 
