@@ -300,3 +300,26 @@ export function readViewMatrix(engine: Engine, page: number, viewWidth: number, 
     origin.y,
   ];
 }
+
+/** True if a page object carries a mark of the given name. Marks are labels saved with the object in the PDF. */
+export function hasMark(engine: Engine, object: number, name: string): boolean {
+  const count = engine.FPDFPageObj_CountMarks(object);
+  for (let index = 0; index < count; index++) {
+    const mark = engine.FPDFPageObj_GetMark(object, index);
+    // The name comes back as UTF-16 with a closing zero.
+    const size = (name.length + 1) * 2;
+    const found = withBuffer(engine, size + 4, (buffer) => {
+      const lengthPointer = buffer + size;
+      if (!engine.FPDFPageObjMark_GetName(mark, buffer, size, lengthPointer)) return false;
+      if (heap(engine).HEAPU32[lengthPointer >> 2] !== size) return false;
+      return engine.pdfium.UTF16ToString(buffer) === name;
+    });
+    if (found) return true;
+  }
+  return false;
+}
+
+/** Labels a page object with a mark, unless it has that mark already. */
+export function addMark(engine: Engine, object: number, name: string): boolean {
+  return hasMark(engine, object, name) || engine.FPDFPageObj_AddMark(object, name) !== 0;
+}

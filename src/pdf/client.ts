@@ -74,6 +74,11 @@ export class PdfClient {
     return this.send<'addText'>({ type: 'addText', pageIndex, x, y, text, style, zoom, pixelRatio });
   }
 
+  /** Moves a line of text. `dx` and `dy` are in PDF points as the page is shown: right and down are positive. */
+  move(pageIndex: number, runId: number, revision: number, dx: number, dy: number, zoom: number, pixelRatio: number) {
+    return this.send<'move'>({ type: 'move', pageIndex, runId, revision, dx, dy, zoom, pixelRatio });
+  }
+
   /** Takes back the latest edit. */
   undo() {
     return this.send<'undo'>({ type: 'undo' });

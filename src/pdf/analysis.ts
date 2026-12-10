@@ -1,5 +1,6 @@
 import {
   glyphAdvance,
+  hasMark,
   heap,
   readEmbeddedFontSize,
   readFillColor,
@@ -13,6 +14,9 @@ import {
 } from './engine.ts';
 
 const PAGE_OBJECT_TEXT = 1;
+
+/** The mark the editor puts on text it adds, so the text is known as its own when the file is opened again. */
+export const ADDED_TEXT_MARK = 'EditPDFText';
 
 /** A gap wider than this inside one text object means two separate pieces of text. */
 const SPLIT_GAP_EM = 0.8;
@@ -66,6 +70,8 @@ export interface TextObjectInfo {
   readable: boolean;
   /** False for rotated, skewed or mirrored text. */
   upright: boolean;
+  /** True for text the editor added to the page, as opposed to text the PDF came with. */
+  added: boolean;
 }
 
 /** A stretch of one text object with no large gap inside it. */
@@ -97,6 +103,10 @@ export interface Run {
   bottom: number;
   top: number;
   editable: boolean;
+  /** True when the run is all there is in the objects it is drawn from, so they can be moved without taking other text along. */
+  whole: boolean;
+  /** True for text the editor added to the page. */
+  added: boolean;
 }
 
 export interface PageAnalysis {
@@ -257,6 +267,7 @@ function readTextObjects(engine: Engine, page: number): Map<number, TextObjectIn
       segments: [],
       readable: true,
       upright: a > 0 && d > 0 && Math.abs(b) / scale < 1e-3 && Math.abs(c) / scale < 1e-3,
+      added: hasMark(engine, handle, ADDED_TEXT_MARK),
     });
   }
   return objects;
@@ -394,6 +405,8 @@ function buildRuns(segments: Segment[]): Run[] {
       bottom: Math.min(...group.map((segment) => segment.bottom)),
       top: Math.max(...group.map((segment) => segment.top)),
       editable: [...owners].every((object) => object.readable),
+      whole: [...owners].every((object) => object.segments.every((segment) => group.includes(segment))),
+      added: [...owners].every((object) => object.added),
     };
   });
 

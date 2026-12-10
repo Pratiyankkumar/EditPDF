@@ -1,5 +1,6 @@
-import type { CoverageMap, Glyph, Run, Segment, TextObjectInfo } from './analysis.ts';
+import { ADDED_TEXT_MARK, type CoverageMap, type Glyph, type Run, type Segment, type TextObjectInfo } from './analysis.ts';
 import {
+  addMark,
   glyphAdvance,
   readBounds,
   readFontTraits,
@@ -70,6 +71,8 @@ function createTextObject(
     engine.FPDFPageObj_SetFillColor(object, like.color.red, like.color.green, like.color.blue, like.color.alpha);
   }
   if (like.renderMode >= 0) engine.FPDFTextObj_SetTextRenderMode(object, like.renderMode);
+  // Text the editor added stays known as such when it is redrawn.
+  if (like.added) addMark(engine, object, ADDED_TEXT_MARK);
   return object;
 }
 

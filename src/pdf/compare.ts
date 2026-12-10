@@ -41,7 +41,7 @@ function explainedByNeighbours(
 
 /**
  * Counts the pixels where two renders of a page really differ, leaving out
- * the `ignore` rectangle. Both images are RGBA and the same size.
+ * the `ignore` rectangle or rectangles. Both images are RGBA and the same size.
  *
  * Saving a page nudges its contents by a fraction of a pixel, which changes
  * the soft edges of letters and lines without changing what the page shows.
@@ -54,14 +54,16 @@ export function countChangedPixels(
   after: Uint8ClampedArray,
   width: number,
   height: number,
-  ignore: PixelRect,
+  ignore: PixelRect | readonly PixelRect[],
 ): number {
+  const ignored = 'left' in ignore ? [ignore] : ignore;
   let changed = 0;
   for (let y = 0; y < height; y++) {
-    const rowIgnored = y >= ignore.top && y < ignore.bottom;
+    const inRow = ignored.filter((rect) => y >= rect.top && y < rect.bottom);
     for (let x = 0; x < width; x++) {
-      if (rowIgnored && x >= ignore.left && x < ignore.right) {
-        x = ignore.right - 1;
+      const skip = inRow.find((rect) => x >= rect.left && x < rect.right);
+      if (skip) {
+        x = skip.right - 1;
         continue;
       }
       const index = (y * width + x) * 4;

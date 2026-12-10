@@ -64,4 +64,16 @@ describe('comparing two renders of a page', () => {
     // A rectangle reaching past the image is fine.
     expect(changed(before, after, { left: -5, top: -5, right: WIDTH + 5, bottom: HEIGHT + 5 })).toBe(0);
   });
+
+  it('leaves out each of several ignored rectangles', () => {
+    // Something moved: it vanished from one place and appeared in another.
+    const before = image([5, 5, 10, 4, BLACK]);
+    const after = image([40, 30, 10, 4, BLACK]);
+    const was: PixelRect = { left: 4, top: 4, right: 16, bottom: 10 };
+    const is: PixelRect = { left: 39, top: 29, right: 51, bottom: 35 };
+    expect(countChangedPixels(before, after, WIDTH, HEIGHT, [was, is])).toBe(0);
+    expect(countChangedPixels(before, after, WIDTH, HEIGHT, [was])).toBeGreaterThan(0);
+    expect(countChangedPixels(before, after, WIDTH, HEIGHT, [is])).toBeGreaterThan(0);
+    expect(countChangedPixels(before, after, WIDTH, HEIGHT, [])).toBeGreaterThan(0);
+  });
 });

@@ -1,6 +1,8 @@
+import { ADDED_TEXT_MARK } from './analysis.ts';
 import { resolveFace } from './catalogue.ts';
 import { UnsupportedCharactersError } from './edit.ts';
 import {
+  addMark,
   readBounds,
   readViewMatrix,
   setObjectText,
@@ -99,7 +101,9 @@ export function placeText(context: AddContext, prepared: PreparedText, at: TextP
     !setObjectText(engine, object, text) ||
     !writeMatrix(engine, object, placed) ||
     !engine.FPDFPageObj_SetFillColor(object, color.red, color.green, color.blue, 255) ||
-    !engine.FPDFTextObj_SetTextRenderMode(object, FILL)
+    !engine.FPDFTextObj_SetTextRenderMode(object, FILL) ||
+    // Labelled as the editor's own, so it can be told from the text the PDF came with.
+    !addMark(engine, object, ADDED_TEXT_MARK)
   ) {
     engine.FPDFPageObj_Destroy(object);
     throw new Error('The new text could not be created');

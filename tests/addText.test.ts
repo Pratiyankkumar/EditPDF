@@ -5,7 +5,7 @@ import { UnsupportedCharactersError } from '../src/pdf/edit.ts';
 import { openDocument, readFontName, saveDocument } from '../src/pdf/engine.ts';
 import { needsShaping } from '../src/pdf/shaping.ts';
 import type { TextStyle } from '../src/pdf/protocol.ts';
-import { DocumentSession, PageDamageError } from '../src/pdf/session.ts';
+import { DocumentSession, PageDamageError, StalePageError } from '../src/pdf/session.ts';
 import { findRun, loadEngine, loadFont, openSample, readTextIndependently, runsOf, SAMPLES } from './helpers.ts';
 
 const STYLE: TextStyle = {
@@ -342,5 +342,109 @@ describe('editing text that was added', () => {
     direct.close();
     saved.close();
     invoice.close();
+  });
+});
+
+describe('moving text', () => {
+  it('knows the text it added from the text the PDF came with', async () => {
+    const invoice = await openSample(SAMPLES.invoice);
+    await invoice.addText(0, { x: 120, y: 300 }, 'Paid in full', STYLE);
+    expect(findRun(invoice, 'Paid in full').run).toMatchObject({ added: true, movable: true });
+    expect(findRun(invoice, 'Invoice').run).toMatchObject({ added: false });
+
+    // The label is saved in the file, and survives the text being edited.
+    const saved = await reopen(invoice);
+    const target = findRun(saved, 'Paid in full');
+    expect(target.run.added).toBe(true);
+    await saved.edit(0, target.run.id, target.revision, 'Paid on 2 April');
+    const again = await reopen(saved);
+    expect(findRun(again, 'Paid on 2 April').run).toMatchObject({ added: true, movable: true, fontId: 'roboto' });
+    expect(runsOf(again).runs.filter((run) => run.added)).toHaveLength(1);
+    again.close();
+    saved.close();
+    invoice.close();
+  });
+
+  it('moves added text by the distance asked, and nothing else', async () => {
+    const invoice = await openSample(SAMPLES.invoice);
+    await invoice.addText(0, { x: 120, y: 300 }, 'Paid in full', STYLE);
+    const before = findRun(invoice, 'Paid in full');
+    const others = runsOf(invoice).runs.filter((run) => run.text !== 'Paid in full');
+
+    await invoice.move(0, before.run.id, before.revision, { dx: 85.5, dy: -40.25 });
+    const after = findRun(invoice, 'Paid in full').run;
+    expect(after.x - before.run.x).toBeCloseTo(85.5, 1);
+    expect(after.baseline - before.run.baseline).toBeCloseTo(-40.25, 1);
+    expect(after).toMatchObject({ added: true, fontId: 'roboto', color: before.run.color });
+    expect(after.fontSize).toBeCloseTo(before.run.fontSize, 3);
+    const strip = ({ id: _id, ...rest }: (typeof others)[number]) => rest;
+    expect(
+      runsOf(invoice)
+        .runs.filter((run) => run.text !== 'Paid in full')
+        .map(strip),
+    ).toEqual(others.map(strip));
+
+    // The move is saved in the file, and is one step for undo.
+    const saved = await reopen(invoice);
+    expect(findRun(saved, 'Paid in full').run.baseline).toBeCloseTo(after.baseline, 1);
+    saved.close();
+    expect(invoice.undo()).toBe(0);
+    expect(findRun(invoice, 'Paid in full').run.baseline).toBeCloseTo(before.run.baseline, 1);
+    invoice.close();
+  });
+
+  it('moves a line the PDF came with', async () => {
+    const invoice = await openSample(SAMPLES.invoice);
+    const original = invoice.save();
+    const before = findRun(invoice, 'Invoice');
+    expect(before.run.movable).toBe(true);
+    await invoice.move(0, before.run.id, before.revision, { dx: 30, dy: 12 });
+    const after = findRun(invoice, 'Invoice').run;
+    expect(after.x - before.run.x).toBeCloseTo(30, 1);
+    expect(after.baseline - before.run.baseline).toBeCloseTo(12, 1);
+    expect(after).toMatchObject({ family: 'serif', bold: true, added: false });
+    expect(await readTextIndependently(invoice.save())).toContain('Invoice');
+
+    invoice.undo();
+    expect(invoice.save()).toBe(original);
+    invoice.close();
+  });
+
+  it('leaves alone a line that shares its place in the file with other text', async () => {
+    // In this file the degree and its year are one object, though they read as two lines.
+    const resume = await openSample(SAMPLES.resume);
+    const original = resume.save();
+    const year = findRun(resume, '2020');
+    expect(year.run).toMatchObject({ editable: true, movable: false });
+    await expect(resume.move(0, year.run.id, year.revision, { dx: 10, dy: 10 })).rejects.toThrow('cannot be moved');
+    expect(resume.save()).toBe(original);
+    expect(runsOf(resume).revision).toBe(year.revision);
+    expect(resume.history.canUndo).toBe(false);
+    resume.close();
+  });
+
+  it('refuses a move made against an old version of the page', async () => {
+    const invoice = await openSample(SAMPLES.invoice);
+    const target = findRun(invoice, 'Invoice');
+    await invoice.move(0, target.run.id, target.revision, { dx: 5, dy: 5 });
+    await expect(invoice.move(0, target.run.id, target.revision, { dx: 5, dy: 5 })).rejects.toBeInstanceOf(
+      StalePageError,
+    );
+    invoice.close();
+  });
+
+  it('refuses to move text on a page it cannot rewrite safely, and locks it', async () => {
+    const layered = await openSample(SAMPLES.layeredTransparency);
+    const original = layered.save();
+    const target = runsOf(layered);
+    const line = target.runs.find((run) => run.movable)!;
+    await expect(layered.move(0, line.id, target.revision, { dx: 20, dy: 20 })).rejects.toBeInstanceOf(
+      PageDamageError,
+    );
+    expect(layered.save()).toBe(original);
+    const locked = layered.snapshot(0, 1, 1);
+    expect(locked.locked).toBe(true);
+    expect(locked.runs.some((run) => run.movable)).toBe(false);
+    layered.close();
   });
 });

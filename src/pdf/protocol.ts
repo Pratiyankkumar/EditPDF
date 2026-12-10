@@ -11,6 +11,10 @@ export interface RunView {
   id: number;
   text: string;
   editable: boolean;
+  /** True when the text can be moved to another place on its page. */
+  movable: boolean;
+  /** True for text the editor added, as opposed to text the PDF came with. */
+  added: boolean;
   /** Which edge stays put when the text changes length. */
   anchor: 'left' | 'right' | 'center';
   x: number;
@@ -93,6 +97,17 @@ export type WorkerRequest =
       zoom: number;
       pixelRatio: number;
     }
+  | {
+      type: 'move';
+      pageIndex: number;
+      runId: number;
+      revision: number;
+      /** How far to move the text, in PDF points as the page is shown: right and down are positive. */
+      dx: number;
+      dy: number;
+      zoom: number;
+      pixelRatio: number;
+    }
   | { type: 'undo' }
   | { type: 'redo' }
   | { type: 'save' };
@@ -102,6 +117,7 @@ export interface WorkerResults {
   page: PageSnapshot;
   edit: { summary: EditSummary; snapshot: PageSnapshot; history: HistoryState };
   addText: { snapshot: PageSnapshot; history: HistoryState };
+  move: { snapshot: PageSnapshot; history: HistoryState };
   /** `pageIndex` is the page that changed, or null when there was nothing to undo or redo. */
   undo: { pageIndex: number | null; history: HistoryState };
   redo: { pageIndex: number | null; history: HistoryState };
