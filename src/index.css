@@ -6,6 +6,10 @@
   --color-text: #1b1f24;
   --color-text-muted: #5b6470;
   --color-border: #d5d9df;
+  /* Behind a row of controls that sits between a white bar and the page area. */
+  --color-subtle: #f7f8fa;
+  /* Behind a borderless control while the pointer is on it. */
+  --color-hover: rgba(16, 24, 40, 0.06);
   --color-accent: #1f5fd1;
   --color-accent-hover: #184cab;
   --color-accent-soft: rgba(31, 95, 209, 0.12);
@@ -13,7 +17,7 @@
   --color-error-soft: #fdecec;
   --shadow-page: 0 1px 3px rgba(16, 24, 40, 0.12), 0 8px 24px rgba(16, 24, 40, 0.08);
   --radius: 8px;
-  /* The toolbar has two rows: the document's own, and the tools. */
+  /* The toolbar has two rows: the document's own, and the options of the tool in use. */
   --toolbar-main-height: 56px;
   --toolbar-tools-height: 48px;
   --toolbar-height: calc(var(--toolbar-main-height) + var(--toolbar-tools-height));

@@ -1,10 +1,18 @@
-import { ArrowUUpLeftIcon, ArrowUUpRightIcon, MinusIcon, PlusIcon } from '@phosphor-icons/react';
+import {
+  ArrowUUpLeftIcon,
+  ArrowUUpRightIcon,
+  CheckIcon,
+  CursorClickIcon,
+  DownloadSimpleIcon,
+  FolderOpenIcon,
+} from '@phosphor-icons/react';
 import { HOME_URL } from '../links.ts';
 import type { HistoryState, TextStyle } from '../pdf/protocol.ts';
 import type { Tool } from '../textTools.ts';
-import { zoomIn, zoomOut, zoomPercent } from '../zoom.ts';
 import { Logo } from './Logo.tsx';
-import { TextTools } from './TextTools.tsx';
+import { TextStyleControls } from './TextStyleControls.tsx';
+import { ToolSwitch } from './ToolSwitch.tsx';
+import { ZoomControl } from './ZoomControl.tsx';
 
 interface Props {
   fileName: string;
@@ -33,7 +41,18 @@ const IS_APPLE = /Mac|iPhone|iPad/.test(navigator.platform);
 const UNDO_SHORTCUT = IS_APPLE ? '⌘Z' : 'Ctrl+Z';
 const REDO_SHORTCUT = IS_APPLE ? '⇧⌘Z' : 'Ctrl+Y';
 
-/** The bar above an open document: its name, and everything that can be done to it. */
+/** What to do with each tool, said in a line beside its options. */
+const HINTS: Record<Tool, string> = {
+  'edit-text': 'Click any text to edit it. Drag it to move it.',
+  'add-text': 'Click the page to type. Press Enter to add the text, then drag it to move it.',
+};
+
+/**
+ * The bar above an open document, in two rows. The first is about the
+ * document: which file it is, the choice of tool, and getting the file out.
+ * The second is about the work in hand: undo and redo, the options of the
+ * tool in use, and how large the pages are shown.
+ */
 export function Toolbar({
   fileName,
   unsaved,
@@ -52,61 +71,71 @@ export function Toolbar({
   onOpenAnother,
   onDownload,
 }: Props) {
-  const smaller = zoomOut(zoom);
-  const larger = zoomIn(zoom);
-  const percent = zoomPercent(zoom);
-
-  let hint = 'Click text to edit it, or drag it to move it.';
-  if (unsaved) hint = 'Edited · not downloaded yet';
-  else if (tool === 'add-text') hint = 'Click where the new text should go. Enter adds it, then drag it to move it.';
+  // With no edits waiting and something to undo, the document on screen is the one last downloaded.
+  const downloaded = !unsaved && history.canUndo;
+  const openLabel = opening ? 'Opening…' : 'Open another';
+  const downloadLabel = saving ? 'Preparing…' : 'Download PDF';
 
   return (
     <header className="toolbar">
       <div className="toolbar-main">
-        <a className="toolbar-home" href={HOME_URL} aria-label="EditPDF home" title="EditPDF home">
-          <Logo />
-        </a>
-        <div className="toolbar-file">
+        <div className="toolbar-doc">
+          <a className="toolbar-home" href={HOME_URL} aria-label="EditPDF home" title="EditPDF home">
+            <Logo />
+          </a>
           <span className="toolbar-name" title={fileName}>
             {fileName}
           </span>
-          <span className="toolbar-hint">{hint}</span>
+          <span className="toolbar-status-slot" role="status">
+            {unsaved && (
+              <span className="toolbar-status is-waiting" title="Your changes stay in this tab until you download the PDF">
+                <span className="toolbar-status-dot" aria-hidden="true" />
+                <span className="toolbar-status-label">Not downloaded yet</span>
+              </span>
+            )}
+            {downloaded && (
+              <span className="toolbar-status is-done" title="The PDF you downloaded has every change">
+                <CheckIcon size={12} weight="bold" aria-hidden="true" />
+                <span className="toolbar-status-label">Downloaded</span>
+              </span>
+            )}
+          </span>
         </div>
+
+        <ToolSwitch tool={tool} onTool={onTool} />
+
         <div className="toolbar-actions">
-          <div className="toolbar-zoom" role="group" aria-label="Zoom">
-            <button
-              type="button"
-              className="button is-icon"
-              onClick={() => onZoom(smaller)}
-              disabled={smaller === zoom}
-              aria-label="Zoom out"
-              title="Zoom out"
-            >
-              <MinusIcon size={16} weight="bold" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="button toolbar-zoom-level"
-              onClick={onFit}
-              aria-label={`Zoom ${percent}%. Fit the page to the window`}
-              title="Fit the page to the window"
-            >
-              {percent}%
-            </button>
-            <button
-              type="button"
-              className="button is-icon"
-              onClick={() => onZoom(larger)}
-              disabled={larger === zoom}
-              aria-label="Zoom in"
-              title="Zoom in"
-            >
-              <PlusIcon size={16} weight="bold" aria-hidden="true" />
-            </button>
-          </div>
           <button
             type="button"
-            className="button is-icon"
+            className="button is-quiet has-icon toolbar-open"
+            onClick={onOpenAnother}
+            disabled={opening || saving}
+            // The label is hidden on a narrow screen, so the name is given here too.
+            aria-label={opening ? openLabel : 'Open another PDF'}
+            title="Open another PDF"
+          >
+            <FolderOpenIcon size={18} weight="bold" aria-hidden="true" />
+            <span className="button-label">{openLabel}</span>
+          </button>
+          <button
+            type="button"
+            className="button is-primary has-icon toolbar-download"
+            onClick={onDownload}
+            disabled={opening || saving}
+            aria-label={downloadLabel}
+            title="Download the PDF with your changes"
+          >
+            <DownloadSimpleIcon size={18} weight="bold" aria-hidden="true" />
+            <span className="button-label">{downloadLabel}</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="toolbar-options">
+        <div className="toolbar-history" role="group" aria-label="Undo and redo">
+          <button
+            type="button"
+            className="icon-button"
             onClick={onUndo}
             disabled={!history.canUndo || opening}
             aria-label="Undo"
@@ -116,7 +145,7 @@ export function Toolbar({
           </button>
           <button
             type="button"
-            className="button is-icon"
+            className="icon-button"
             onClick={onRedo}
             disabled={!history.canRedo || opening}
             aria-label="Redo"
@@ -124,15 +153,19 @@ export function Toolbar({
           >
             <ArrowUUpRightIcon size={18} weight="bold" aria-hidden="true" />
           </button>
-          <button type="button" className="button" onClick={onOpenAnother} disabled={opening || saving}>
-            {opening ? 'Opening…' : 'Open another'}
-          </button>
-          <button type="button" className="button is-primary" onClick={onDownload} disabled={opening || saving}>
-            {saving ? 'Preparing…' : 'Download PDF'}
-          </button>
         </div>
+        <span className="toolbar-divider" aria-hidden="true" />
+
+        <div className={tool === 'add-text' ? 'toolbar-context has-options' : 'toolbar-context'}>
+          {tool === 'add-text' && <TextStyleControls style={textStyle} onStyle={onTextStyle} />}
+          <p className="toolbar-hint">
+            <CursorClickIcon size={16} aria-hidden="true" />
+            <span>{HINTS[tool]}</span>
+          </p>
+        </div>
+
+        <ZoomControl zoom={zoom} onZoom={onZoom} onFit={onFit} />
       </div>
-      <TextTools tool={tool} style={textStyle} onTool={onTool} onStyle={onTextStyle} />
     </header>
   );
 }

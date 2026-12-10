@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react';
 import { findFamily, FONT_FAMILIES, type FontKind } from '../pdf/catalogue.ts';
 import { loadWebFont, useWebFont, webFontFamily } from '../webFonts.ts';
@@ -76,7 +77,8 @@ export function FontPicker({ value, onChange }: Props) {
     list.current?.focus();
 
     const handlePointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
+      const inside = (element: HTMLElement | null) => event.target instanceof Node && element?.contains(event.target);
+      if (!inside(root.current) && !inside(list.current)) setOpen(false);
     };
     const close = () => setOpen(false);
     document.addEventListener('pointerdown', handlePointerDown, true);
@@ -157,46 +159,49 @@ export function FontPicker({ value, onChange }: Props) {
         <CaretDownIcon size={12} weight="bold" aria-hidden="true" />
       </button>
 
-      {open && (
-        <div
-          ref={list}
-          className="font-menu"
-          style={place}
-          role="listbox"
-          tabIndex={-1}
-          aria-label="Font"
-          aria-activedescendant={optionId(active)}
-          onKeyDown={handleKeyDown}
-        >
-          {GROUPS.map(({ kind, label }) => (
-            <div key={kind} role="group" aria-labelledby={`${id}-${kind}`}>
-              <div id={`${id}-${kind}`} className="font-menu-heading">
-                {label}
-              </div>
-              {ORDERED.filter((family) => family.kind === kind).map((family) => (
-                <div
-                  key={family.id}
-                  id={optionId(family.id)}
-                  className={family.id === active ? 'font-option is-active' : 'font-option'}
-                  role="option"
-                  aria-selected={family.id === value}
-                  aria-label={family.resembles ? `${family.name}, like ${family.resembles}` : family.name}
-                  onPointerMove={() => setActive(family.id)}
-                  onClick={() => choose(family.id)}
-                >
-                  <span className="font-option-name" style={{ fontFamily: webFontFamily(family.id) }}>
-                    {family.name}
-                  </span>
-                  {family.resembles && <span className="font-option-hint">like {family.resembles}</span>}
-                  {family.id === value && (
-                    <CheckIcon className="font-option-check" size={14} weight="bold" aria-hidden="true" />
-                  )}
+      {/* Drawn at the top of the document, so that nothing the button sits in can cut the menu off. */}
+      {open &&
+        createPortal(
+          <div
+            ref={list}
+            className="font-menu"
+            style={place}
+            role="listbox"
+            tabIndex={-1}
+            aria-label="Font"
+            aria-activedescendant={optionId(active)}
+            onKeyDown={handleKeyDown}
+          >
+            {GROUPS.map(({ kind, label }) => (
+              <div key={kind} role="group" aria-labelledby={`${id}-${kind}`}>
+                <div id={`${id}-${kind}`} className="font-menu-heading">
+                  {label}
                 </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      )}
+                {ORDERED.filter((family) => family.kind === kind).map((family) => (
+                  <div
+                    key={family.id}
+                    id={optionId(family.id)}
+                    className={family.id === active ? 'font-option is-active' : 'font-option'}
+                    role="option"
+                    aria-selected={family.id === value}
+                    aria-label={family.resembles ? `${family.name}, like ${family.resembles}` : family.name}
+                    onPointerMove={() => setActive(family.id)}
+                    onClick={() => choose(family.id)}
+                  >
+                    <span className="font-option-name" style={{ fontFamily: webFontFamily(family.id) }}>
+                      {family.name}
+                    </span>
+                    {family.resembles && <span className="font-option-hint">like {family.resembles}</span>}
+                    {family.id === value && (
+                      <CheckIcon className="font-option-check" size={14} weight="bold" aria-hidden="true" />
+                    )}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
