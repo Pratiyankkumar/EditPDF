@@ -4,7 +4,6 @@ import {
   CheckIcon,
   GithubLogoIcon,
   LockKeyIcon,
-  PlusIcon,
   ShieldCheckIcon,
   TextAaIcon,
 } from '@phosphor-icons/react';
@@ -24,6 +23,7 @@ import {
 } from './content.ts';
 import editorScreenshot from './editor-screenshot.webp';
 import { Nav } from './Nav.tsx';
+import { Questions } from './Questions.tsx';
 import { TaglineReveal } from './TaglineReveal.tsx';
 
 // One icon per benefit, in the order the benefits are written.
@@ -56,7 +56,7 @@ function StartLink() {
   return (
     <a className="lp-button is-primary button-md" href={EDITOR_URL}>
       Edit a PDF
-      <ArrowRightIcon size={16} weight="bold" aria-hidden="true" />
+      <ArrowRightIcon size={16} weight="bold" aria-hidden="true" className="lp-button-arrow" />
     </a>
   );
 }
@@ -178,25 +178,7 @@ export function Landing() {
               Questions and answers
             </h2>
           </div>
-          <div className="lp-questions" data-reveal>
-            {QUESTIONS.map((item) => (
-              <details key={item.question} className="lp-question" name="questions">
-                <summary className="title-3">
-                  {item.question}
-                  <PlusIcon size={16} weight="bold" aria-hidden="true" className="lp-question-icon" />
-                </summary>
-                <p className="body-3">
-                  {item.answer}
-                  {item.link && (
-                    <>
-                      {' '}
-                      <a href={item.link.href}>{item.link.label}</a>
-                    </>
-                  )}
-                </p>
-              </details>
-            ))}
-          </div>
+          <Questions questions={QUESTIONS} />
         </section>
 
         <section className="lp-section lp-container lp-final" aria-labelledby="final-title" data-reveal>

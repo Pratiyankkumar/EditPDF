@@ -95,6 +95,15 @@
   background: var(--accent-hover);
 }
 
+/* The arrow leans toward where the button leads. */
+.lp-button-arrow {
+  transition: transform var(--duration-move) var(--ease-out);
+}
+
+.lp-button:hover .lp-button-arrow {
+  transform: translateX(var(--spacing-50));
+}
+
 .lp-button.is-secondary {
   border-color: var(--line);
   background: var(--page);
@@ -147,14 +156,47 @@
   gap: var(--spacing-300);
 }
 
-.lp-nav-link {
+/* Links in the bar and the footer: a line draws in underneath, and the link gives a little when pressed. */
+.lp-nav-link,
+.lp-footer-links a {
+  position: relative;
+  display: inline-block;
   color: var(--ink-muted);
   text-decoration: none;
-  transition: color var(--duration-hover) var(--ease-out);
+  transition:
+    color var(--duration-hover) var(--ease-out),
+    transform var(--duration-move) var(--ease-out);
 }
 
-.lp-nav-link:hover {
+.lp-nav-link::after,
+.lp-footer-links a::after {
+  position: absolute;
+  right: 0;
+  bottom: calc(-1 * var(--spacing-25));
+  left: 0;
+  height: 1px;
+  background: currentColor;
+  content: '';
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--duration-move) var(--ease-out);
+}
+
+.lp-nav-link:hover,
+.lp-footer-links a:hover {
   color: var(--ink);
+}
+
+.lp-nav-link:hover::after,
+.lp-nav-link:focus-visible::after,
+.lp-footer-links a:hover::after,
+.lp-footer-links a:focus-visible::after {
+  transform: scaleX(1);
+}
+
+.lp-nav-link:active,
+.lp-footer-links a:active {
+  transform: scale(0.98);
 }
 
 .lp-nav-toggle {
@@ -468,45 +510,69 @@
 }
 
 .lp-question:hover,
-.lp-question[open] {
+.lp-question.is-open {
   background: var(--surface);
 }
 
-.lp-question summary {
+.lp-question-toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--spacing-200);
+  width: 100%;
   padding: var(--spacing-200) var(--spacing-300);
+  border: 0;
   border-radius: var(--radius-xl);
-  list-style: none;
+  background: none;
+  color: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
-.lp-question summary::-webkit-details-marker {
-  display: none;
-}
-
+/* The plus turns into a cross while its answer is open. */
 .lp-question-icon {
   flex-shrink: 0;
   transition: transform var(--duration-move) var(--ease-out);
 }
 
-.lp-question[open] .lp-question-icon {
+.lp-question.is-open .lp-question-icon {
   transform: rotate(45deg);
 }
 
-.lp-question p {
-  padding: 0 var(--spacing-300) var(--spacing-300);
-  color: var(--ink-muted);
-  animation: lp-answer-in var(--duration-move) var(--ease-out);
+/*
+ * An answer opens by growing from no height to its own height, so the questions
+ * below it move down smoothly instead of jumping. A grid row is used because,
+ * unlike a height, it can be animated to "as tall as the content".
+ */
+.lp-answer {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--duration-move) var(--ease-out);
 }
 
-@keyframes lp-answer-in {
-  from {
-    opacity: 0;
-    transform: translateY(calc(-1 * var(--spacing-75)));
-  }
+.lp-question.is-open .lp-answer {
+  grid-template-rows: 1fr;
+}
+
+.lp-answer-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The words fade and settle into place as the space for them opens. */
+.lp-answer p {
+  padding: 0 var(--spacing-300) var(--spacing-300);
+  color: var(--ink-muted);
+  opacity: 0;
+  transform: translateY(calc(-1 * var(--spacing-75)));
+  transition:
+    opacity var(--duration-hover) var(--ease-out),
+    transform var(--duration-move) var(--ease-out);
+}
+
+.lp-question.is-open .lp-answer p {
+  opacity: 1;
+  transform: none;
 }
 
 /* Final call to action */
@@ -548,13 +614,12 @@
   gap: var(--spacing-300);
 }
 
-.lp-footer-links a {
-  text-decoration: none;
-  transition: color var(--duration-hover) var(--ease-out);
-}
+/* A link to another part of this page glides there instead of jumping. */
 
-.lp-footer-links a:hover {
-  color: var(--ink);
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 /* Blocks rise into place the first time they are scrolled into view. */
@@ -664,17 +729,34 @@
   }
 
   .lp-button,
+  .lp-button-arrow,
+  .lp-nav-link,
+  .lp-footer-links a,
   .lp-nav-toggle-line,
   .lp-question-icon {
-    transition-property: background-color, border-color, opacity;
+    transition-property: background-color, border-color, color, opacity;
   }
 
-  .lp-button:active {
+  .lp-button:active,
+  .lp-button:hover .lp-button-arrow,
+  .lp-nav-link:active,
+  .lp-footer-links a:active {
     transform: none;
   }
 
-  .lp-question p {
-    animation: none;
+  /* An answer appears at once and fades in, with nothing sliding. */
+  .lp-answer {
+    transition: none;
+  }
+
+  .lp-answer p {
+    transform: none;
+  }
+
+  /* The line under a link is simply there, instead of drawing in. */
+  .lp-nav-link::after,
+  .lp-footer-links a::after {
+    transition: none;
   }
 
   .lp-tagline-word {
