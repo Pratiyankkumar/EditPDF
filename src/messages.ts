@@ -21,6 +21,8 @@ export function describeError(error: unknown): string {
         return 'That file could not be read as a PDF.';
       case 'unsupported-characters':
         return `This editor cannot draw these characters yet: ${listCharacters(error.characters)}. Remove them to save the line.`;
+      case 'unreadable-image':
+        return IMAGE_UNREADABLE;
       case 'stale-page':
         return 'That line changed while you were editing it. Click it to edit again.';
       case 'page-damage':
@@ -82,3 +84,29 @@ export const PAGE_LOCKED_FOR_ADDING =
 export const LINE_CANNOT_MOVE =
   'This line cannot be moved on its own yet, because the file stores it together with other text. ' +
   'It can still be edited.';
+
+/** Shown when a file chosen or dropped as a picture cannot be read as one. */
+export const IMAGE_UNREADABLE = 'That file could not be read as an image. PNG, JPEG, WebP and GIF files work.';
+
+/** Shown when a picture is dropped before any PDF is open. */
+export const IMAGE_NEEDS_DOCUMENT = 'Open a PDF first, then add the image to it.';
+
+/** Wording for a failure to add a picture. */
+export function describeAddImageError(error: unknown): string {
+  if (error instanceof PdfError && error.code === 'page-damage') return PAGE_LOCKED_FOR_ADDING;
+  return describeError(error);
+}
+
+/** Wording for a failure to move, resize or remove a picture. */
+export function describeImageError(error: unknown): string {
+  if (error instanceof PdfError && error.code === 'stale-page') {
+    return 'That image changed before this could be done. Try again.';
+  }
+  if (error instanceof PdfError && error.code === 'page-damage') {
+    return (
+      'That image was left as it was, because saving the change would have altered other parts of this page. ' +
+      'This editor cannot change this page safely yet, so it is now locked.'
+    );
+  }
+  return describeError(error);
+}

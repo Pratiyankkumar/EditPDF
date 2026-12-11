@@ -1,6 +1,6 @@
 # EditPDF
 
-A free PDF editor that runs in your browser. Change the text already on the page, add your own, and move it around. Your file is never uploaded.
+A free PDF editor that runs in your browser. Change the text already on the page, add your own text and images, and move them around. Your file is never uploaded.
 
 **[Open the editor at editpdf.website](https://editpdf.website/editor/)**
 
@@ -14,6 +14,7 @@ There is no account, no watermark and nothing to install.
 - **Keeps the original font when it can.** Many PDFs only carry the letters they already use. When a letter you type is missing, the line is redrawn in a close match and the editor tells you.
 - **Adds new text.** Pick one of ten fonts, a size and a colour, with bold and italic.
 - **Moves text.** Drag a line to another place on its page.
+- **Adds images.** Drop a photo, a logo or a scan of your signature onto a page, or pick one with the Add image button. Drag it into place, and drag a corner to resize it. PNG, JPEG, WebP and GIF files work, and see-through parts stay see-through.
 - **Undoes anything.** Step back one change at a time, or redo it.
 
 ## Your file stays with you
@@ -30,7 +31,8 @@ Saving a change means rewriting the whole page, and on some PDFs that can alter 
 
 1. Open [editpdf.website/editor](https://editpdf.website/editor/) and choose a PDF, or drop one on the page. There are two samples to try if you have none to hand.
 2. Click a line and type. Press Enter to keep the change, or Esc to cancel it.
-3. Press download to save the edited PDF.
+3. To add an image, drop the file where you want it on a page. Click it to choose it, then drag it, or drag a corner.
+4. Press download to save the edited PDF.
 
 ## What it cannot do yet
 
@@ -40,6 +42,8 @@ Saving a change means rewriting the whole page, and on some PDFs that can alter 
 - New text in scripts that join or reorder their letters, such as Hindi or Arabic, is turned away.
 - Some lines are stored in the file together with other text, and cannot be moved on their own. They can still be edited.
 - On a few pages a change cannot be saved safely. The editor locks the text of that page instead of risking damage.
+- An image you add stays on the page it was put on, keeps its proportions, and cannot be turned or cropped.
+- Images that came with the PDF cannot be moved or removed, only the ones added here.
 - The editor is built for a laptop or desktop screen, not a phone.
 
 ## What is planned
@@ -47,7 +51,7 @@ Saving a change means rewriting the whole page, and on some PDFs that can alter 
 Roughly in this order, with no dates:
 
 1. Drawing, highlighting, shapes and whiteout
-2. Signatures and images
+2. Signatures you draw or type
 3. Page tools
 
 ## Found a problem?

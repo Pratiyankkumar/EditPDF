@@ -5,6 +5,7 @@ import {
   CursorClickIcon,
   DownloadSimpleIcon,
   FolderOpenIcon,
+  ImageIcon,
 } from '@phosphor-icons/react';
 import { HOME_URL } from '../links.ts';
 import type { HistoryState, TextStyle } from '../pdf/protocol.ts';
@@ -28,6 +29,8 @@ interface Props {
   /** How text added to a page will look. */
   textStyle: TextStyle;
   onTool(tool: Tool): void;
+  /** Called to choose an image file to put on a page. */
+  onAddImage(): void;
   onTextStyle(change: Partial<TextStyle>): void;
   onUndo(): void;
   onRedo(): void;
@@ -43,13 +46,13 @@ const REDO_SHORTCUT = IS_APPLE ? '⇧⌘Z' : 'Ctrl+Y';
 
 /** What to do with each tool, said in a line beside its options. */
 const HINTS: Record<Tool, string> = {
-  'edit-text': 'Click any text to edit it. Drag it to move it.',
+  'edit-text': 'Click any text to edit it. Drag text or an image to move it.',
   'add-text': 'Click the page to type. Press Enter to add the text, then drag it to move it.',
 };
 
 /**
  * The bar above an open document, in two rows. The first is about the
- * document: which file it is, the choice of tool, and getting the file out.
+ * document: which file it is, the tools for changing it, and getting the file out.
  * The second is about the work in hand: undo and redo, the options of the
  * tool in use, and how large the pages are shown.
  */
@@ -63,6 +66,7 @@ export function Toolbar({
   tool,
   textStyle,
   onTool,
+  onAddImage,
   onTextStyle,
   onUndo,
   onRedo,
@@ -102,7 +106,21 @@ export function Toolbar({
           </span>
         </div>
 
-        <ToolSwitch tool={tool} onTool={onTool} />
+        <div className="toolbar-tools">
+          <ToolSwitch tool={tool} onTool={onTool} />
+          <button
+            type="button"
+            className="button is-quiet has-icon toolbar-image"
+            onClick={onAddImage}
+            disabled={opening}
+            // The label is hidden on a narrow screen, so the name is given here too.
+            aria-label="Add image"
+            title="Add an image from this device. You can also drop one on a page."
+          >
+            <ImageIcon size={18} weight="bold" aria-hidden="true" />
+            <span className="button-label">Add image</span>
+          </button>
+        </div>
 
         <div className="toolbar-actions">
           <button

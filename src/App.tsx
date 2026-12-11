@@ -4,7 +4,8 @@ import { EmptyState } from './components/EmptyState.tsx';
 import { pageElementId } from './components/pageElement.ts';
 import { PageView } from './components/PageView.tsx';
 import { Toolbar } from './components/Toolbar.tsx';
-import { describeError, type Notice } from './messages.ts';
+import { IMAGE_FILE_TYPES, isImageFile, prepareImage, type IncomingImage, type PreparedImage } from './imageFiles.ts';
+import { describeError, IMAGE_NEEDS_DOCUMENT, IMAGE_UNREADABLE, type Notice } from './messages.ts';
 import { PdfClient } from './pdf/client.ts';
 import type { HistoryState, PageSize, TextStyle } from './pdf/protocol.ts';
 import { DEFAULT_TEXT_STYLE, type Tool } from './textTools.ts';
@@ -38,6 +39,14 @@ interface ZoomAnchor {
   screenY: number;
 }
 
+/** Where a new image is to go: which page, and where on it, in PDF points from the page's top-left corner. */
+interface ImageTarget {
+  pageIndex: number;
+  centre: { x: number; y: number };
+}
+
+let nextIncomingId = 1;
+
 let sharedClient: PdfClient | undefined;
 
 /** One worker serves the whole app for as long as the tab is open. */
@@ -55,6 +64,40 @@ function findZoomAnchor(pageCount: number): ZoomAnchor | null {
     if (box && box.bottom > screenY) return { pageIndex, share: (screenY - box.top) / box.height, screenY };
   }
   return null;
+}
+
+/**
+ * Finds where a new image should go. Dropped on a page, it goes where it was
+ * dropped. Otherwise it goes in the middle of what can be seen of the page
+ * that has most of itself on screen.
+ */
+function findImageTarget(
+  pageCount: number,
+  zoom: number,
+  point?: { clientX: number; clientY: number },
+): ImageTarget | null {
+  const top = document.querySelector('.toolbar')?.getBoundingClientRect().bottom ?? 0;
+  let best: { pageIndex: number; box: DOMRect; visible: number } | null = null;
+  for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
+    const box = document.getElementById(pageElementId(pageIndex))?.getBoundingClientRect();
+    if (!box) continue;
+    const dropped =
+      point &&
+      point.clientX >= box.left &&
+      point.clientX <= box.right &&
+      point.clientY >= box.top &&
+      point.clientY <= box.bottom;
+    if (dropped) {
+      return { pageIndex, centre: { x: (point.clientX - box.left) / zoom, y: (point.clientY - box.top) / zoom } };
+    }
+    const visible = Math.min(box.bottom, window.innerHeight) - Math.max(box.top, top);
+    if (visible > (best?.visible ?? 0)) best = { pageIndex, box, visible };
+  }
+  if (!best) return null;
+  const { box } = best;
+  const middleX = (Math.max(box.left, 0) + Math.min(box.right, window.innerWidth)) / 2;
+  const middleY = (Math.max(box.top, top) + Math.min(box.bottom, window.innerHeight)) / 2;
+  return { pageIndex: best.pageIndex, centre: { x: (middleX - box.left) / zoom, y: (middleY - box.top) / zoom } };
 }
 
 /** Brings a page into view when none of it is on screen. */
@@ -79,6 +122,7 @@ function editedFileName(name: string): string {
 export default function App() {
   const client = getClient();
   const fileInput = useRef<HTMLInputElement>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
   const [openDocument, setOpenDocument] = useState<OpenDocument | null>(null);
   const [opening, setOpening] = useState(false);
@@ -87,7 +131,9 @@ export default function App() {
   // The state of the document the user last downloaded, or the file as opened.
   const [savedStateId, setSavedStateId] = useState(0);
   const [step, setStep] = useState(NO_STEP);
-  const [dragging, setDragging] = useState(false);
+  // What is being dragged over the window from outside, if anything: a file to open, or an image to add.
+  const [dragging, setDragging] = useState<'pdf' | 'image' | null>(null);
+  const [incoming, setIncoming] = useState<IncomingImage | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [tool, setTool] = useState<Tool>('edit-text');
   const [textStyle, setTextStyle] = useState<TextStyle>(DEFAULT_TEXT_STYLE);
@@ -139,6 +185,48 @@ export default function App() {
     event.target.value = '';
     if (file) void openFile(file);
   };
+
+  /** Reads an image file and sends it to a page: the one it was dropped on, or the one most in view. */
+  const addImageFile = async (file: File, point?: { clientX: number; clientY: number }) => {
+    if (!openDocument) {
+      setNotice({ kind: 'error', text: IMAGE_NEEDS_DOCUMENT });
+      return;
+    }
+    // Worked out before the file is read, while the pages are still where they were when it was dropped.
+    const target = findImageTarget(openDocument.pages.length, openDocument.zoom, point);
+    if (!target) return;
+    const opened = openDocument.generation;
+    setNotice(null);
+    let image: PreparedImage;
+    try {
+      image = await prepareImage(file);
+    } catch {
+      setNotice({ kind: 'error', text: IMAGE_UNREADABLE });
+      return;
+    }
+    // Another file was opened while this one was being read.
+    if (generation.current !== opened) {
+      URL.revokeObjectURL(image.url);
+      return;
+    }
+    // Images are taken hold of with the tool that also moves text.
+    setTool('edit-text');
+    setIncoming({ id: nextIncomingId++, image, ...target });
+  };
+
+  const handleImageChosen = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) void addImageFile(file);
+  };
+
+  const clearIncoming = useCallback(() => setIncoming(null), []);
+
+  // The drop handler below is set up once, and reaches the latest version of this through a ref.
+  const addDroppedImage = useRef(addImageFile);
+  useEffect(() => {
+    addDroppedImage.current = addImageFile;
+  });
 
   const download = async () => {
     if (!openDocument) return;
@@ -217,23 +305,27 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [addingText]);
 
-  // Dropping a PDF anywhere on the window opens it.
+  // Dropping a PDF anywhere on the window opens it, and dropping an image on a page adds it there.
   useEffect(() => {
     const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
     const handleDragOver = (event: DragEvent) => {
       if (!hasFiles(event)) return;
       event.preventDefault();
-      setDragging(true);
+      // The file itself cannot be read until it is dropped, but its kind can.
+      const kind = event.dataTransfer?.items[0]?.type ?? '';
+      setDragging(kind.startsWith('image/') ? 'image' : 'pdf');
     };
     const handleDragLeave = (event: DragEvent) => {
-      if (event.relatedTarget === null) setDragging(false);
+      if (event.relatedTarget === null) setDragging(null);
     };
     const handleDrop = (event: DragEvent) => {
       if (!hasFiles(event)) return;
       event.preventDefault();
-      setDragging(false);
+      setDragging(null);
       const file = event.dataTransfer?.files[0];
-      if (file) void openFile(file);
+      if (!file) return;
+      if (isImageFile(file)) void addDroppedImage.current(file, event);
+      else void openFile(file);
     };
     window.addEventListener('dragover', handleDragOver);
     window.addEventListener('dragleave', handleDragLeave);
@@ -254,6 +346,7 @@ export default function App() {
   }, [unsaved]);
 
   const chooseFile = () => fileInput.current?.click();
+  const chooseImage = () => imageInput.current?.click();
 
   // Changing the zoom resizes every page, so the window is scrolled to keep
   // what the reader was looking at in the same place on screen.
@@ -282,6 +375,15 @@ export default function App() {
         aria-hidden="true"
         onChange={handleFileChosen}
       />
+      <input
+        ref={imageInput}
+        type="file"
+        accept={IMAGE_FILE_TYPES}
+        className="visually-hidden"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={handleImageChosen}
+      />
 
       {openDocument ? (
         <>
@@ -295,6 +397,7 @@ export default function App() {
             tool={tool}
             textStyle={textStyle}
             onTool={setTool}
+            onAddImage={chooseImage}
             onTextStyle={(change) => setTextStyle((current) => ({ ...current, ...change }))}
             onUndo={() => void stepHistory('undo')}
             onRedo={() => void stepHistory('redo')}
@@ -317,6 +420,8 @@ export default function App() {
                 changedByLatestStep={step.pageIndex === pageIndex}
                 tool={tool}
                 textStyle={textStyle}
+                incoming={incoming?.pageIndex === pageIndex ? incoming : null}
+                onIncomingTaken={clearIncoming}
                 onNotice={setNotice}
                 onEdited={setHistory}
                 onOutOfDate={refreshPages}
@@ -337,7 +442,12 @@ export default function App() {
         </div>
       )}
 
-      {dragging && <div className="drop-target">Drop the PDF to open it</div>}
+      {dragging === 'pdf' && <div className="drop-target">Drop the PDF to open it</div>}
+      {dragging === 'image' && openDocument && (
+        <div className="drop-hint" role="status">
+          Drop the image where you want it on a page
+        </div>
+      )}
     </div>
   );
 }

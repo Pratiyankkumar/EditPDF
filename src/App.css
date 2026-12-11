@@ -242,6 +242,13 @@
   background: var(--color-hover);
 }
 
+/* The tools in the middle of the bar: the choice of what a click does, and beside it what is added in one go. */
+.toolbar-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-75);
+}
+
 /* The choice of tool: one of them is always in use. */
 .tool-switch {
   display: flex;
@@ -646,6 +653,8 @@
 
 .page {
   position: relative;
+  /* What lies on a page is layered among itself, and never comes in front of the toolbar. */
+  isolation: isolate;
   /* Keeps a page that is scrolled to clear of the toolbar. */
   scroll-margin-top: calc(var(--toolbar-height) + 16px);
   flex-shrink: 0;
@@ -708,7 +717,8 @@
 /* The handle a line is dragged by. */
 .grip {
   position: absolute;
-  z-index: 3;
+  /* Lines and images take the low layers, one each; what is in hand goes above them all. */
+  z-index: 1003;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -764,6 +774,7 @@
 /* The place a dragged line is leaving, dimmed with the page's own colour. */
 .run-leaving {
   position: absolute;
+  z-index: 1000;
   opacity: 0.8;
   pointer-events: none;
 }
@@ -771,7 +782,7 @@
 /* A picture of the dragged line, lifted off the page. */
 .run-ghost {
   position: absolute;
-  z-index: 3;
+  z-index: 1003;
   border-radius: 2px;
   outline: 2px solid var(--color-accent);
   box-shadow: 0 6px 18px rgba(16, 24, 40, 0.22);
@@ -785,7 +796,7 @@
 
 .run-editor {
   position: absolute;
-  z-index: 2;
+  z-index: 1002;
   margin: 0;
   border: 0;
   border-radius: 2px;
@@ -824,7 +835,7 @@
  */
 .new-text {
   position: absolute;
-  z-index: 2;
+  z-index: 1002;
   display: flex;
   align-items: baseline;
   /* Only the field itself takes clicks; the room above it belongs to the page. */
@@ -869,6 +880,161 @@
 
 .new-text.is-pending .new-text-input {
   outline: 1px dashed var(--color-text-muted);
+}
+
+/* Images added to a page */
+
+/* The box over an image: it is taken hold of here, to be moved. */
+.image {
+  position: absolute;
+  border-radius: 2px;
+  outline-offset: 1px;
+  cursor: move;
+}
+
+.image:hover,
+.image:focus-visible {
+  outline: 1px solid var(--color-accent);
+}
+
+.image.is-selected {
+  outline: 2px solid var(--color-accent);
+  /* Once chosen, a finger on the image drags it, and does not scroll the page. */
+  touch-action: none;
+}
+
+/* While it is dragged, its copy shows where it is, and the box it left has no outline. */
+.image.is-dragged,
+.page.is-moving .image {
+  outline: none;
+}
+
+.page-runs.is-busy .image,
+.page-runs.is-busy .image-controls {
+  pointer-events: none;
+}
+
+/* While text is being added, a click on an image writes on top of it. */
+.page.is-adding .image {
+  pointer-events: none;
+}
+
+/* What the chosen image is changed with: a handle on each corner, and a button to remove it. */
+.image-controls {
+  position: absolute;
+  z-index: 1001;
+  /* Only the handles and the button take the pointer; the rest is the image's own. */
+  pointer-events: none;
+}
+
+.image-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  /* Its position gives its middle. */
+  margin: -6px 0 0 -6px;
+  border: 2px solid var(--color-accent);
+  border-radius: var(--radius-full);
+  background: #ffffff;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+/* A handle is small to look at, and larger to take hold of. */
+.image-handle::after {
+  position: absolute;
+  inset: -9px;
+  content: '';
+}
+
+.image-handle.is-nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.image-handle.is-ne {
+  top: 0;
+  left: 100%;
+  cursor: nesw-resize;
+}
+
+.image-handle.is-sw {
+  top: 100%;
+  left: 0;
+  cursor: nesw-resize;
+}
+
+.image-handle.is-se {
+  top: 100%;
+  left: 100%;
+  cursor: nwse-resize;
+}
+
+.image-remove {
+  position: absolute;
+  top: -44px;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: 0 2px 8px rgba(16, 24, 40, 0.16);
+  color: var(--color-error);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* At the top of a page there is no room above the image, so the button goes below it. */
+.image-remove.is-below {
+  top: auto;
+  bottom: -44px;
+}
+
+.image-remove:hover:not(:disabled) {
+  border-color: #e3a5a8;
+  background: var(--color-error-soft);
+}
+
+.image-remove:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* The place a dragged image is leaving, dimmed. */
+.image-leaving {
+  position: absolute;
+  z-index: 1000;
+  background: rgba(255, 255, 255, 0.75);
+  pointer-events: none;
+}
+
+/* A copy of the dragged image, lifted off the page. */
+.image-ghost {
+  position: absolute;
+  z-index: 1003;
+  outline: 2px solid var(--color-accent);
+  box-shadow: 0 6px 18px rgba(16, 24, 40, 0.22);
+  pointer-events: none;
+}
+
+.image-ghost.is-dropped {
+  box-shadow: none;
+  outline: 1px dashed var(--color-text-muted);
+}
+
+/* An image that has been chosen, shown where it will go while it is put into the PDF. */
+.image-pending {
+  position: absolute;
+  z-index: 1002;
+  outline: 1px dashed var(--color-text-muted);
+  opacity: 0.7;
+  pointer-events: none;
 }
 
 /* Messages */
@@ -930,6 +1096,23 @@
   pointer-events: none;
 }
 
+/* Shown while an image is dragged in from outside: the pages stay in view, so it can be aimed. */
+.drop-hint {
+  position: fixed;
+  top: calc(var(--toolbar-height) + var(--spacing-200));
+  left: 50%;
+  z-index: 30;
+  padding: var(--spacing-75) var(--spacing-200);
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  box-shadow: 0 6px 18px rgba(16, 24, 40, 0.22);
+  color: #ffffff;
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
 /*
  * As the window narrows, the toolbar gives up words before it gives up
  * controls: the labels of buttons whose icons say enough go first, and the
@@ -962,8 +1145,15 @@
 
 @media (max-width: 600px) {
   .tool-label,
+  .toolbar-image .button-label,
   .toolbar-download .button-label {
     display: none;
+  }
+
+  .toolbar-image {
+    width: 36px;
+    justify-content: center;
+    padding: 0;
   }
 
   .tool {

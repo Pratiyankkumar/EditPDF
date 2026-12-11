@@ -308,8 +308,9 @@ export function hasMark(engine: Engine, object: number, name: string): boolean {
     const mark = engine.FPDFPageObj_GetMark(object, index);
     // The name comes back as UTF-16 with a closing zero.
     const size = (name.length + 1) * 2;
-    const found = withBuffer(engine, size + 4, (buffer) => {
-      const lengthPointer = buffer + size;
+    const found = withBuffer(engine, size + 4, (lengthPointer) => {
+      // The length comes first: it must sit at a multiple of four bytes, which the end of the name may not be.
+      const buffer = lengthPointer + 4;
       if (!engine.FPDFPageObjMark_GetName(mark, buffer, size, lengthPointer)) return false;
       if (heap(engine).HEAPU32[lengthPointer >> 2] !== size) return false;
       return engine.pdfium.UTF16ToString(buffer) === name;

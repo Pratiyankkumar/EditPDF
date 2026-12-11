@@ -15,6 +15,8 @@ export interface RunView {
   movable: boolean;
   /** True for text the editor added, as opposed to text the PDF came with. */
   added: boolean;
+  /** Where the text comes in the page's drawing order: whatever has a higher number is drawn over it. */
+  order: number;
   /** Which edge stays put when the text changes length. */
   anchor: 'left' | 'right' | 'center';
   x: number;
@@ -32,6 +34,25 @@ export interface RunView {
   /** CSS colour of the text. */
   color: string;
 }
+
+/** A picture the editor added, positioned in CSS pixels from the page's top-left corner. */
+export interface ImageView {
+  id: number;
+  /** Where the picture comes in the page's drawing order: whatever has a higher number is drawn over it. */
+  order: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * A picture on its way into a PDF: a whole JPEG file, or bare pixels as red,
+ * green, blue and alpha, row by row from the top.
+ */
+export type ImagePayload =
+  | { kind: 'jpeg'; bytes: ArrayBuffer }
+  | { kind: 'pixels'; rgba: ArrayBuffer; width: number; height: number };
 
 /** How new text should look. */
 export interface TextStyle {
@@ -58,6 +79,8 @@ export interface PageSnapshot {
   /** RGBA pixels. */
   pixels: ArrayBuffer;
   runs: RunView[];
+  /** The pictures the editor added to the page, in the order they are drawn. */
+  images: ImageView[];
 }
 
 export interface EditSummary {
@@ -108,6 +131,32 @@ export type WorkerRequest =
       zoom: number;
       pixelRatio: number;
     }
+  | {
+      type: 'addImage';
+      pageIndex: number;
+      image: ImagePayload;
+      /** The rectangle the picture fills, in PDF points from the top-left corner of the page as shown. */
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      zoom: number;
+      pixelRatio: number;
+    }
+  | {
+      type: 'moveImage';
+      pageIndex: number;
+      imageId: number;
+      revision: number;
+      /** The rectangle the picture is to fill, in PDF points from the top-left corner of the page as shown. */
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      zoom: number;
+      pixelRatio: number;
+    }
+  | { type: 'removeImage'; pageIndex: number; imageId: number; revision: number; zoom: number; pixelRatio: number }
   | { type: 'undo' }
   | { type: 'redo' }
   | { type: 'save' };
@@ -118,6 +167,9 @@ export interface WorkerResults {
   edit: { summary: EditSummary; snapshot: PageSnapshot; history: HistoryState };
   addText: { snapshot: PageSnapshot; history: HistoryState };
   move: { snapshot: PageSnapshot; history: HistoryState };
+  addImage: { snapshot: PageSnapshot; history: HistoryState };
+  moveImage: { snapshot: PageSnapshot; history: HistoryState };
+  removeImage: { snapshot: PageSnapshot; history: HistoryState };
   /** `pageIndex` is the page that changed, or null when there was nothing to undo or redo. */
   undo: { pageIndex: number | null; history: HistoryState };
   redo: { pageIndex: number | null; history: HistoryState };
@@ -130,6 +182,7 @@ export type FailureCode =
   | 'password-protected'
   | 'not-a-pdf'
   | 'unsupported-characters'
+  | 'unreadable-image'
   | 'stale-page'
   | 'page-damage'
   | 'unknown';
