@@ -74,6 +74,22 @@ With the keyboard, Alt and an arrow key move the line in focus by one point, or 
 
 A line that the file stores together with other text, in a single text object, cannot be moved on its own yet. It can still be edited.
 
+## How adding images works
+
+An image file can be dropped on a page, or picked with the Add image button, which puts it in the middle of the part of the page in view. It goes in at its own size, or scaled down to half the page if it is larger.
+
+1. `src/imageFiles.ts` reads the file in the browser. A photo (JPEG, WebP or AVIF with no see-through parts) is redrawn and kept as a JPEG, which is small. Anything else, such as a logo, a screenshot or a signature, is kept as exact pixels with its see-through parts. The longest side is cut down to 2,400 pixels. Because the image is always redrawn, details stored inside a photo's file, such as where it was taken, do not go into the PDF.
+2. `src/pdf/image.ts` puts it on top of the page as an image object, upright as the reader sees the page, even when the page is stored sideways. A JPEG is stored as it is, and pixels are stored packed without loss. The object is labelled `EditPDFImage`, which is how it is still known as the editor's own after the file is saved and opened again.
+3. A click chooses an image. It can then be dragged, resized by a corner with its proportions kept (`src/components/imageGeometry.ts`), or removed. While it is dragged, a copy of it follows the pointer (`src/components/ImageGhost.tsx`); nothing in the PDF changes until it is let go.
+4. Each of these goes through the same save, read back and compare step as an edit, and is one step in the undo history.
+5. PDFium leaves the data of a removed image in the saved file. So after a removal the session opens the saved file afresh and saves it again, which drops the data, and keeps that copy if the page still looks exactly the same. An image that has been removed is not in the download.
+
+With the keyboard, the arrow keys move the chosen image by one point, or by ten with Shift, Delete removes it and Esc lets go of it.
+
+Text and images are layered on screen in the order the page draws them, so whatever is on top in the PDF is what a click reaches.
+
+An image stays on its page, and is never turned or cropped. Images that came with the PDF are left alone. Only the first frame of an animated GIF is used.
+
 ## Fonts
 
 EditPDF is released under the MIT licence (`LICENSE`). The fonts in `public/fonts` are not part of that licence. Each is under the SIL Open Font License 1.1, and is included unmodified. The licence of each family is in `public/fonts/licenses`:

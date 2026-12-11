@@ -1,0 +1,78 @@
+/** A rectangle on a page, measured from the page's top-left corner. */
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface Size {
+  width: number;
+  height: number;
+}
+
+/** A corner of a picture, named by compass point: north is the top of the page. */
+export type Corner = 'nw' | 'ne' | 'sw' | 'se';
+
+export const CORNERS: readonly Corner[] = ['nw', 'ne', 'sw', 'se'];
+
+/** The shortest side an image can be dragged down to, in CSS pixels: small, and still easy to take hold of. */
+export const MIN_SIDE = 16;
+
+/** How much of a page's width and height a picture may take up when it is first put there. */
+const FIRST_SHARE = 0.5;
+
+/** Moves a box by a distance, stopping at the edges of its page. */
+export function moveWithin(box: Box, dx: number, dy: number, page: Size): Box {
+  return {
+    ...box,
+    x: Math.min(Math.max(box.x + dx, 0), Math.max(0, page.width - box.width)),
+    y: Math.min(Math.max(box.y + dy, 0), Math.max(0, page.height - box.height)),
+  };
+}
+
+/**
+ * Resizes a box by dragging one of its corners a distance. The opposite
+ * corner stays where it is and the box keeps its proportions. It follows
+ * whichever of the two directions the corner was dragged further in, never
+ * gets a side shorter than `minSide`, and never leaves its page.
+ */
+export function resizeFromCorner(box: Box, corner: Corner, dx: number, dy: number, page: Size, minSide: number): Box {
+  const east = corner.endsWith('e');
+  const south = corner.startsWith('s');
+  // The corner that stays put.
+  const anchorX = east ? box.x : box.x + box.width;
+  const anchorY = south ? box.y : box.y + box.height;
+
+  const across = (box.width + (east ? dx : -dx)) / box.width;
+  const down = (box.height + (south ? dy : -dy)) / box.height;
+  const wanted = Math.abs(across - 1) >= Math.abs(down - 1) ? across : down;
+
+  const least = minSide / Math.min(box.width, box.height);
+  const roomAcross = east ? page.width - anchorX : anchorX;
+  const roomDown = south ? page.height - anchorY : anchorY;
+  const most = Math.min(roomAcross / box.width, roomDown / box.height);
+  // Staying on the page matters more than the least size.
+  const scale = Math.min(Math.max(wanted, least), most);
+
+  const width = box.width * scale;
+  const height = box.height * scale;
+  return { x: east ? anchorX : anchorX - width, y: south ? anchorY : anchorY - height, width, height };
+}
+
+/**
+ * Works out where a new picture goes: at its own size if that takes up no
+ * more than half the page each way, and smaller, in proportion, if not. It is
+ * centred on `centre`, or on the middle of the page, and kept on the page.
+ */
+export function placeOnPage(natural: Size, page: Size, centre?: { x: number; y: number }): Box {
+  const scale = Math.min(
+    1,
+    (page.width * FIRST_SHARE) / natural.width,
+    (page.height * FIRST_SHARE) / natural.height,
+  );
+  const width = natural.width * scale;
+  const height = natural.height * scale;
+  const middle = centre ?? { x: page.width / 2, y: page.height / 2 };
+  return moveWithin({ x: middle.x - width / 2, y: middle.y - height / 2, width, height }, 0, 0, page);
+}

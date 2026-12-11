@@ -2,7 +2,8 @@ import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
 import { UnsupportedCharactersError } from './edit.ts';
 import { createEngine, PdfOpenError, type Engine } from './engine.ts';
 import type { FontLoader } from './fonts.ts';
-import type { WorkerFailure, WorkerRequest, WorkerResponse, WorkerResults } from './protocol.ts';
+import { UnreadableImageError, type ImageSource } from './image.ts';
+import type { ImagePayload, WorkerFailure, WorkerRequest, WorkerResponse, WorkerResults } from './protocol.ts';
 import { DocumentSession, PageDamageError, StalePageError } from './session.ts';
 
 // The app is type-checked against the DOM library, which describes `self` as a
@@ -45,6 +46,12 @@ function requireSession(): DocumentSession {
   return session;
 }
 
+function readImage(image: ImagePayload): ImageSource {
+  return image.kind === 'jpeg'
+    ? { kind: 'jpeg', bytes: new Uint8Array(image.bytes) }
+    : { kind: 'pixels', rgba: new Uint8Array(image.rgba), width: image.width, height: image.height };
+}
+
 type Handled<T extends WorkerRequest['type']> = { result: WorkerResults[T]; transfer: Transferable[] };
 
 async function handle(request: WorkerRequest): Promise<Handled<WorkerRequest['type']>> {
@@ -79,6 +86,26 @@ async function handle(request: WorkerRequest): Promise<Handled<WorkerRequest['ty
       const snapshot = current.snapshot(request.pageIndex, request.zoom, request.pixelRatio);
       return { result: { snapshot, history: current.history }, transfer: [snapshot.pixels] };
     }
+    case 'addImage': {
+      const current = requireSession();
+      const { x, y, width, height } = request;
+      await current.addImage(request.pageIndex, readImage(request.image), { x, y, width, height });
+      const snapshot = current.snapshot(request.pageIndex, request.zoom, request.pixelRatio);
+      return { result: { snapshot, history: current.history }, transfer: [snapshot.pixels] };
+    }
+    case 'moveImage': {
+      const current = requireSession();
+      const { x, y, width, height } = request;
+      await current.moveImage(request.pageIndex, request.imageId, request.revision, { x, y, width, height });
+      const snapshot = current.snapshot(request.pageIndex, request.zoom, request.pixelRatio);
+      return { result: { snapshot, history: current.history }, transfer: [snapshot.pixels] };
+    }
+    case 'removeImage': {
+      const current = requireSession();
+      await current.removeImage(request.pageIndex, request.imageId, request.revision);
+      const snapshot = current.snapshot(request.pageIndex, request.zoom, request.pixelRatio);
+      return { result: { snapshot, history: current.history }, transfer: [snapshot.pixels] };
+    }
     case 'undo':
     case 'redo': {
       const current = requireSession();
@@ -103,6 +130,7 @@ function describeFailure(error: unknown): WorkerFailure {
   if (error instanceof UnsupportedCharactersError) {
     return { code: 'unsupported-characters', message, characters: error.characters };
   }
+  if (error instanceof UnreadableImageError) return { code: 'unreadable-image', message };
   if (error instanceof StalePageError) return { code: 'stale-page', message };
   if (error instanceof PageDamageError) return { code: 'page-damage', message };
   return { code: 'unknown', message };

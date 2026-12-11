@@ -1,5 +1,6 @@
 import type {
   FailureCode,
+  ImagePayload,
   TextStyle,
   WorkerFailure,
   WorkerRequest,
@@ -77,6 +78,52 @@ export class PdfClient {
   /** Moves a line of text. `dx` and `dy` are in PDF points as the page is shown: right and down are positive. */
   move(pageIndex: number, runId: number, revision: number, dx: number, dy: number, zoom: number, pixelRatio: number) {
     return this.send<'move'>({ type: 'move', pageIndex, runId, revision, dx, dy, zoom, pixelRatio });
+  }
+
+  /**
+   * Puts a picture on a page. `rect` is the part of the page it fills, in PDF
+   * points from the page's top-left corner. The picture's data is handed over to the worker.
+   */
+  addImage(
+    pageIndex: number,
+    image: ImagePayload,
+    rect: { x: number; y: number; width: number; height: number },
+    zoom: number,
+    pixelRatio: number,
+  ) {
+    const { x, y, width, height } = rect;
+    return this.send<'addImage'>({ type: 'addImage', pageIndex, image, x, y, width, height, zoom, pixelRatio }, [
+      image.kind === 'jpeg' ? image.bytes : image.rgba,
+    ]);
+  }
+
+  /** Moves a picture, or changes its size, so that it fills `rect`, in PDF points from the page's top-left corner. */
+  moveImage(
+    pageIndex: number,
+    imageId: number,
+    revision: number,
+    rect: { x: number; y: number; width: number; height: number },
+    zoom: number,
+    pixelRatio: number,
+  ) {
+    const { x, y, width, height } = rect;
+    return this.send<'moveImage'>({
+      type: 'moveImage',
+      pageIndex,
+      imageId,
+      revision,
+      x,
+      y,
+      width,
+      height,
+      zoom,
+      pixelRatio,
+    });
+  }
+
+  /** Takes a picture off its page. */
+  removeImage(pageIndex: number, imageId: number, revision: number, zoom: number, pixelRatio: number) {
+    return this.send<'removeImage'>({ type: 'removeImage', pageIndex, imageId, revision, zoom, pixelRatio });
   }
 
   /** Takes back the latest edit. */

@@ -9,20 +9,25 @@ import {
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { DotsSixVerticalIcon } from '@phosphor-icons/react';
+import { DotsSixVerticalIcon, TrashIcon } from '@phosphor-icons/react';
+import type { IncomingImage } from '../imageFiles.ts';
 import {
   describeAddError,
+  describeAddImageError,
   describeEdit,
   describeError,
+  describeImageError,
   describeMoveError,
   LINE_CANNOT_MOVE,
   PAGE_LOCKED_FOR_ADDING,
   type Notice,
 } from '../messages.ts';
 import { PdfError, type PdfClient } from '../pdf/client.ts';
-import type { HistoryState, PageSize, PageSnapshot, RunView, TextStyle } from '../pdf/protocol.ts';
+import type { HistoryState, ImageView, PageSize, PageSnapshot, RunView, TextStyle } from '../pdf/protocol.ts';
 import type { Tool } from '../textTools.ts';
 import { trackDrag } from './drag.ts';
+import { ImageGhost } from './ImageGhost.tsx';
+import { CORNERS, MIN_SIDE, moveWithin, placeOnPage, resizeFromCorner, type Box, type Corner } from './imageGeometry.ts';
 import { NewTextEditor } from './NewTextEditor.tsx';
 import { baselineBelowMiddle, textWidth } from './newTextStyle.ts';
 import { pageElementId } from './pageElement.ts';
@@ -45,6 +50,10 @@ interface Props {
   tool: Tool;
   /** How text added to the page will look. */
   textStyle: TextStyle;
+  /** An image to put on this page, or null when there is none on its way. */
+  incoming: IncomingImage | null;
+  /** Called once the page has taken charge of the incoming image. */
+  onIncomingTaken(): void;
   onNotice(notice: Notice | null): void;
   onEdited(history: HistoryState): void;
   /** Called when the pages on screen may no longer match the document. */
@@ -80,6 +89,21 @@ interface Moving {
   dropped: boolean;
 }
 
+/** An image being dragged to another place, or to another size. Boxes are in CSS pixels. */
+interface ImageDrag {
+  image: ImageView;
+  to: Box;
+  /** True once the image has been let go and is being changed in the PDF. */
+  dropped: boolean;
+}
+
+/** An image that has been chosen and is being added to the PDF. Its box is in PDF points. */
+interface PendingImage {
+  id: number;
+  url: string;
+  box: Box;
+}
+
 /** The moved line to put the keyboard back on, once the page has been read again. */
 interface MovedLine {
   text: string;
@@ -102,7 +126,20 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
 };
 
+/** How close the button that removes an image may come to the top of its page before it goes below the image instead. */
+const REMOVE_BUTTON_ROOM = 44;
+
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), Math.max(low, high));
+
+const toStyle = (box: Box) => ({ left: box.x, top: box.y, width: box.width, height: box.height });
+
+const boxOf = (image: ImageView): Box => ({ x: image.x, y: image.y, width: image.width, height: image.height });
+
+const sameBox = (a: Box, b: Box) =>
+  Math.abs(a.x - b.x) < 0.5 &&
+  Math.abs(a.y - b.y) < 0.5 &&
+  Math.abs(a.width - b.width) < 0.5 &&
+  Math.abs(a.height - b.height) < 0.5;
 
 let nextNewTextId = 1;
 
@@ -146,8 +183,16 @@ function findChangedRun(before: PageSnapshot, after: PageSnapshot): RunView | un
   );
 }
 
-/** Scrolls the window so that a line of the page is visible, if it is not already. */
-function scrollToRun(page: HTMLElement, run: RunView): void {
+/** Finds the image that differs between two versions of a page: one that appeared or moved, or failing that one that went. */
+function findChangedImage(before: PageSnapshot, after: PageSnapshot): ImageView | undefined {
+  return (
+    after.images.find((image) => !before.images.some((other) => sameBox(image, other))) ??
+    before.images.find((image) => !after.images.some((other) => sameBox(image, other)))
+  );
+}
+
+/** Scrolls the window so that a line or an image of the page is visible, if it is not already. */
+function scrollToRun(page: HTMLElement, run: { y: number; height: number }): void {
   const toolbarHeight = document.querySelector('.toolbar')?.getBoundingClientRect().height ?? 0;
   const top = page.getBoundingClientRect().top + run.y;
   const margin = 16;
@@ -167,6 +212,8 @@ export function PageView({
   changedByLatestStep,
   tool,
   textStyle,
+  incoming,
+  onIncomingTaken,
   onNotice,
   onEdited,
   onOutOfDate,
@@ -183,7 +230,13 @@ export function PageView({
   const [draft, setDraft] = useState<NewText | null>(null);
   const [pending, setPending] = useState<PendingText[]>([]);
   const [moving, setMoving] = useState<Moving | null>(null);
+  const [selectedImage, setSelectedImage] = useState<number | null>(null);
+  const [imageDrag, setImageDrag] = useState<ImageDrag | null>(null);
+  const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
   const refocus = useRef<MovedLine | null>(null);
+  // The image to put the keyboard on once the page shows it, and the last incoming image taken in hand.
+  const focusImage = useRef<number | null>(null);
+  const takenIncoming = useRef(0);
   // Whether a line was being edited when the pointer was last pressed on the page.
   const pressedWhileEditing = useRef(false);
   // What is on screen now, and which request it answered, for use outside rendering.
@@ -227,8 +280,10 @@ export function PageView({
         setFailed(false);
         // A line being edited belongs to the page as it was, so the field is closed.
         setEditing(null);
+        // So does the choice of image: after an undo the same number may be another image.
+        setSelectedImage(null);
         if (previous && changedByLatestStep && container.current) {
-          const changed = findChangedRun(previous, loaded);
+          const changed = findChangedRun(previous, loaded) ?? findChangedImage(previous, loaded);
           if (changed) scrollToRun(container.current, changed);
         }
       })
@@ -262,6 +317,29 @@ export function PageView({
     );
     if (run) container.current?.querySelector<HTMLElement>(`[data-run="${run.id}"]`)?.focus({ preventScroll: true });
   }, [snapshot]);
+
+  // An image that has just been added gets the keyboard, so that Delete and the arrow keys work on it at once.
+  useEffect(() => {
+    const id = focusImage.current;
+    if (id === null || !snapshot) return;
+    focusImage.current = null;
+    container.current?.querySelector<HTMLElement>(`[data-image="${id}"]`)?.focus({ preventScroll: true });
+  }, [snapshot]);
+
+  // A press anywhere but on the chosen image, or its handles, lets go of it. So does the keyboard moving on.
+  useEffect(() => {
+    if (selectedImage === null) return;
+    const letGoElsewhere = ({ target }: Event) => {
+      const onImage = target instanceof Element && container.current?.contains(target) && target.closest('[data-image-ui]');
+      if (!onImage) setSelectedImage(null);
+    };
+    window.addEventListener('pointerdown', letGoElsewhere, true);
+    window.addEventListener('focusin', letGoElsewhere, true);
+    return () => {
+      window.removeEventListener('pointerdown', letGoElsewhere, true);
+      window.removeEventListener('focusin', letGoElsewhere, true);
+    };
+  }, [selectedImage]);
 
   const startEditing = (run: RunView) => {
     if (busy) return;
@@ -327,8 +405,16 @@ export function PageView({
     }
   };
 
-  // A line can be dragged when nothing else is going on, and the page on screen is the one at this zoom.
-  const idle = !busy && !editing && !draft && pending.length === 0 && !moving && snapshotZoom === zoom;
+  // A line or an image can be dragged when nothing else is going on, and the page on screen is the one at this zoom.
+  const idle =
+    !busy &&
+    !editing &&
+    !draft &&
+    pending.length === 0 &&
+    !moving &&
+    !imageDrag &&
+    pendingImages.length === 0 &&
+    snapshotZoom === zoom;
   const canMove = (run: RunView) => run.movable && idle;
 
   const startMoving = (run: RunView, event: ReactPointerEvent) => {
@@ -363,6 +449,130 @@ export function PageView({
       if (!moved) refocus.current = null;
     });
   };
+
+  const pageBox = { width: cssWidth, height: cssHeight };
+
+  /** Makes an image fill another box of the page, in the PDF. `from` is the page the image was read from. */
+  const changeImage = async (from: PageSnapshot, image: ImageView, to: Box, dragged: boolean) => {
+    if (sameBox(to, image)) {
+      setImageDrag(null);
+      return;
+    }
+    // After a drag the image stays where it was dropped while the PDF catches up.
+    if (dragged) setImageDrag({ image, to, dropped: true });
+    setBusy(true);
+    onNotice(null);
+    try {
+      const rect = { x: to.x / zoom, y: to.y / zoom, width: to.width / zoom, height: to.height / zoom };
+      const result = await client.moveImage(pageIndex, image.id, from.revision, rect, zoom, pixelRatio);
+      show(result.snapshot, zoom);
+      onEdited(result.history);
+    } catch (error) {
+      onNotice({ kind: 'error', text: describeImageError(error) });
+      onOutOfDate();
+    } finally {
+      setBusy(false);
+      setImageDrag(null);
+    }
+  };
+
+  const startMovingImage = (image: ImageView, event: ReactPointerEvent) => {
+    if (event.button !== 0 || !snapshot) return;
+    // A finger on an image scrolls the page, until the image has been chosen with a tap.
+    if (event.pointerType === 'touch' && selectedImage !== image.id) return;
+    setSelectedImage(image.id);
+    if (!idle) return;
+    const from = snapshot;
+    const box = boxOf(image);
+    trackDrag(event, {
+      onMove: (dx, dy) => setImageDrag({ image, to: moveWithin(box, dx, dy, pageBox), dropped: false }),
+      onDrop: (dx, dy) => void changeImage(from, image, moveWithin(box, dx, dy, pageBox), true),
+      onCancel: () => setImageDrag(null),
+    });
+  };
+
+  const startResizingImage = (image: ImageView, corner: Corner, event: ReactPointerEvent) => {
+    if (event.button !== 0 || !snapshot || !idle) return;
+    const from = snapshot;
+    const box = boxOf(image);
+    const resized = (dx: number, dy: number) => resizeFromCorner(box, corner, dx, dy, pageBox, MIN_SIDE);
+    trackDrag(event, {
+      onMove: (dx, dy) => setImageDrag({ image, to: resized(dx, dy), dropped: false }),
+      onDrop: (dx, dy) => void changeImage(from, image, resized(dx, dy), true),
+      onCancel: () => setImageDrag(null),
+    });
+  };
+
+  const removeImage = async (image: ImageView) => {
+    if (!snapshot || !idle) return;
+    setBusy(true);
+    onNotice(null);
+    try {
+      const result = await client.removeImage(pageIndex, image.id, snapshot.revision, zoom, pixelRatio);
+      show(result.snapshot, zoom);
+      onEdited(result.history);
+      setSelectedImage(null);
+    } catch (error) {
+      onNotice({ kind: 'error', text: describeImageError(error) });
+      onOutOfDate();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** The arrow keys move the image in hand a step at a time, Delete removes it, and Esc lets go of it. */
+  const handleImageKeyDown = (image: ImageView, event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Escape') {
+      setSelectedImage(null);
+      event.currentTarget.blur();
+      return;
+    }
+    if (!snapshot || !idle) return;
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      void removeImage(image);
+      return;
+    }
+    const arrow = ARROWS[event.key];
+    if (!arrow) return;
+    event.preventDefault();
+    const step = (event.shiftKey ? KEY_STEP_LARGE : KEY_STEP) * zoom;
+    void changeImage(snapshot, image, moveWithin(boxOf(image), arrow[0] * step, arrow[1] * step, pageBox), false);
+  };
+
+  /** Puts a new image on the page: at its own size if there is room, around the spot asked for. */
+  const addImage = async ({ id, image, centre }: IncomingImage) => {
+    const box = placeOnPage(image, size, centre);
+    setPendingImages((current) => [...current, { id, url: image.url, box }]);
+    onNotice(null);
+    try {
+      const result = await client.addImage(pageIndex, image.payload, box, zoom, pixelRatio);
+      show(result.snapshot, zoom);
+      onEdited(result.history);
+      // The newest image is drawn last, and is left chosen, ready to be dragged into place.
+      const added = result.snapshot.images.length - 1;
+      setSelectedImage(added);
+      focusImage.current = added;
+    } catch (error) {
+      onNotice({ kind: 'error', text: describeAddImageError(error) });
+      onOutOfDate();
+    } finally {
+      setPendingImages((current) => current.filter((other) => other.id !== id));
+      URL.revokeObjectURL(image.url);
+    }
+  };
+
+  // An image sent to this page is taken in hand once, however often the page is drawn in the meantime.
+  const addIncoming = useRef(addImage);
+  useEffect(() => {
+    addIncoming.current = addImage;
+  });
+  useEffect(() => {
+    if (!incoming || incoming.id === takenIncoming.current) return;
+    takenIncoming.current = incoming.id;
+    onIncomingTaken();
+    void addIncoming.current(incoming);
+  }, [incoming, onIncomingTaken]);
 
   /** Drags the text being typed to another place, by the handle beside it. */
   const startMovingDraft = (event: ReactPointerEvent) => {
@@ -419,6 +629,14 @@ export function PageView({
     if (!adding) finishWhenToolChanges.current();
   }, [adding]);
 
+  /**
+   * Which layer a line or an image is on: a line that an image is drawn over
+   * lies under that image for the pointer too, and a line written across an
+   * image lies over it. A page with no images has only the one layer.
+   */
+  const layerOf = (order: number): number =>
+    (snapshot?.images.filter((image) => image.order < order).length ?? 0) * 2;
+
   const handlePageClick = (event: MouseEvent<HTMLDivElement>) => {
     if (!adding || !snapshot) return;
     // A click on a field, or on a line that is the editor's own, is not a request for new text.
@@ -444,7 +662,7 @@ export function PageView({
     <div
       ref={container}
       id={pageElementId(pageIndex)}
-      className={['page', adding && 'is-adding', moving && 'is-moving'].filter(Boolean).join(' ')}
+      className={['page', adding && 'is-adding', (moving || imageDrag) && 'is-moving'].filter(Boolean).join(' ')}
       style={{ width: cssWidth, height: cssHeight }}
       aria-label={`Page ${pageIndex + 1} of ${pageCount}`}
       role="group"
@@ -467,7 +685,7 @@ export function PageView({
                 <button
                   type="button"
                   className={run.added ? 'run is-added' : 'run'}
-                  style={{ left: run.x, top: run.y, width: run.width, height: run.height }}
+                  style={{ left: run.x, top: run.y, width: run.width, height: run.height, zIndex: layerOf(run.order) || undefined }}
                   data-run={run.id}
                   aria-label={`Edit text: ${run.text}`}
                   aria-keyshortcuts={run.movable ? 'Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight' : undefined}
@@ -505,6 +723,64 @@ export function PageView({
               />
             ),
           )}
+          {!snapshot.locked &&
+            snapshot.images.map((image) => {
+              // While text is being added a click on an image writes over it, so none is shown as chosen.
+              const selected = !adding && selectedImage === image.id;
+              const dragged = imageDrag?.image.id === image.id;
+              const box = boxOf(image);
+              return (
+                <Fragment key={`image-${image.id}`}>
+                  <div
+                    className={['image', selected && 'is-selected', dragged && 'is-dragged'].filter(Boolean).join(' ')}
+                    style={{ ...toStyle(box), zIndex: layerOf(image.order) + 1 }}
+                    role="button"
+                    tabIndex={0}
+                    data-image={image.id}
+                    data-image-ui=""
+                    aria-label={`Image ${image.id + 1} on this page. Drag it to move it.`}
+                    aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Delete"
+                    onPointerDown={(event) => startMovingImage(image, event)}
+                    onClick={() => setSelectedImage(image.id)}
+                    onFocus={() => setSelectedImage(image.id)}
+                    onKeyDown={(event) => handleImageKeyDown(image, event)}
+                  />
+                  {selected && !imageDrag && (
+                    <div className="image-controls" style={toStyle(box)} data-image-ui="">
+                      {CORNERS.map((corner) => (
+                        <span
+                          key={corner}
+                          className={`image-handle is-${corner}`}
+                          aria-hidden="true"
+                          // Keeps the press from taking the keyboard away from the image.
+                          onMouseDown={(event) => event.preventDefault()}
+                          onPointerDown={(event) => startResizingImage(image, corner, event)}
+                        />
+                      ))}
+                      <button
+                        type="button"
+                        className={image.y < REMOVE_BUTTON_ROOM ? 'image-remove is-below' : 'image-remove'}
+                        aria-label="Remove image"
+                        title="Remove image (Delete)"
+                        disabled={busy}
+                        onClick={() => void removeImage(image)}
+                      >
+                        <TrashIcon size={16} weight="bold" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+                </Fragment>
+              );
+            })}
+          {imageDrag && (
+            <ImageGhost
+              key={`${snapshot.revision}-image-${imageDrag.image.id}`}
+              page={canvas}
+              from={boxOf(imageDrag.image)}
+              to={imageDrag.to}
+              dropped={imageDrag.dropped}
+            />
+          )}
           {moving && <RunGhost key={`${snapshot.revision}-${moving.run.id}`} page={canvas} {...moving} />}
           {editing && (
             <RunEditor
@@ -522,6 +798,20 @@ export function PageView({
           )}
         </div>
       )}
+      {pendingImages.map((added) => (
+        <img
+          key={added.id}
+          className="image-pending"
+          src={added.url}
+          alt=""
+          style={toStyle({
+            x: added.box.x * zoom,
+            y: added.box.y * zoom,
+            width: added.box.width * zoom,
+            height: added.box.height * zoom,
+          })}
+        />
+      ))}
       {pending.map((added) => (
         <NewTextEditor
           key={added.id}
