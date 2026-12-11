@@ -1,0 +1,90 @@
+# Working on EditPDF
+
+This is the guide for people changing the code. What EditPDF is and how to use it is in the [README](README.md).
+
+EditPDF is a static site written in TypeScript with React, built by Vite. There is no server: all the work on a PDF happens on the user's device, using PDFium compiled to WebAssembly.
+
+## Run it
+
+It needs Node 22 or newer.
+
+```bash
+npm install
+npm run dev
+```
+
+The site has two pages. `/` is the landing page (`index.html`, `src/landing`), and `/editor/` is the editor (`editor/index.html`, `src/App.tsx`). They are built separately, so the landing page does not download the PDF engine.
+
+## Check it
+
+```bash
+npm test         # edits real PDFs and checks the saved files
+npm run build    # type-checks, then builds the static site into dist/
+npm run lint
+```
+
+`node scripts/edit-cli.ts <in.pdf> --list` prints the editable lines of a PDF, and
+`node scripts/edit-cli.ts <in.pdf> <out.pdf> "<line text>" "<new text>"` applies one edit, using the same code as the app.
+
+## How it goes online
+
+The site is plain files, served by GitHub Pages. `.github/workflows/site.yml` does the work:
+
+- On every pull request it runs the lint, the tests and the build.
+- When a change reaches `main` it does the same, then puts the built site up. Nothing goes online if a check fails.
+
+The site's address, `editpdf.website`, is set in the repository's Pages settings and not in the code. The build asks GitHub which folder the site is served from, and every link follows it: `/` on a domain of its own, or `/EditPDF/` on the free `github.io` address. To try the second on this machine:
+
+```bash
+npm run build -- --base /EditPDF/
+npx vite preview --base /EditPDF/
+```
+
+## How an edit works
+
+1. Text is stored in a PDF as scattered fragments. `src/pdf/analysis.ts` regroups them into lines the user can click, and guesses from the surrounding lines whether each one is left-aligned, right-aligned or centred, so that an edited price stays lined up with its column.
+2. `src/pdf/edit.ts` rewrites a line in its original font when that font can draw the new text. PDFs usually embed only the letters they use, so when a letter is missing the line is redrawn in the closest Liberation font instead.
+3. `src/pdf/session.ts` ties this to one open document, and `src/pdf/worker.ts` runs it in a Web Worker so the page stays responsive.
+4. Saving an edit means PDFium rewrites the whole page, and on some PDFs that changes how other things on the page look (see-through shapes turning solid, for one). So after every edit the session reads the page back from the saved bytes and compares it with how it looked before (`src/pdf/compare.ts`). If anything away from the edited text differs, the edit is undone and refused, and the text of that page is locked.
+5. Undo keeps a copy of the whole document from before each edit (up to 256 MB in total), so undoing gives back exactly the earlier file; undoing everything gives back the original file byte for byte.
+
+## How adding text works
+
+The Add text tool puts a new line of text on top of a page, in a chosen font, size and colour.
+
+1. `src/pdf/catalogue.ts` lists the fonts on offer: ten families, 38 font files, all in `public/fonts`. The same list feeds the font menu and the PDF code.
+2. While it is typed, the text is shown on the page in the real font (`src/webFonts.ts`, `src/components/NewTextEditor.tsx`), at the spot and size it will have once saved.
+3. `src/pdf/add.ts` embeds the font file in the PDF and places the text. It is written upright as the reader sees the page, even when the page is stored sideways. Each font style used adds its whole file to the PDF, from about 80 KB to 800 KB.
+4. The change then goes through the same save, read back and compare step as an edit, and the same undo history. A page that cannot be rewritten safely refuses added text too.
+5. Added text can be edited afterwards like any other line, and keeps its font: a font the editor embedded itself is recognised by name and size, and is known to hold every letter of its file.
+
+Only writing that runs left to right with unjoined letters is supported. Text in scripts that join or reorder their letters, such as Hindi or Arabic, is turned away rather than drawn wrongly.
+
+## How moving text works
+
+Any line can be dragged to another place on its page, in either tool. New text can also be dragged by the handle beside it while it is still being typed.
+
+1. `src/components/drag.ts` follows the pointer from a press until it is let go. A press that travels less than a few pixels stays an ordinary click, which edits the line.
+2. While a line is dragged, a picture of it follows the pointer (`src/components/RunGhost.tsx`). Nothing in the PDF changes until it is dropped.
+3. `src/pdf/move.ts` then shifts the line's text objects by the distance dragged. The text itself, and its font, are untouched.
+4. The move goes through the same save, read back and compare step as an edit, with two parts of the page left out of the comparison: where the line was, and where it is now. It is one step in the undo history.
+5. Text added with the editor is labelled in the PDF (a marked-content tag, `EditPDFText`). That is how it is still known as the editor's own after the file is saved and opened again, so it stays within reach while the Add text tool is on.
+
+With the keyboard, Alt and an arrow key move the line in focus by one point, or by ten with Shift.
+
+A line that the file stores together with other text, in a single text object, cannot be moved on its own yet. It can still be edited.
+
+## Fonts
+
+EditPDF is released under the MIT licence (`LICENSE`). The fonts in `public/fonts` are not part of that licence. Each is under the SIL Open Font License 1.1, and is included unmodified. The licence of each family is in `public/fonts/licenses`:
+
+| Family | Stands in for | Licence file |
+| --- | --- | --- |
+| Liberation Sans, Serif and Mono | Arial, Times New Roman, Courier New | `Liberation.txt` |
+| Carlito | Calibri | `Carlito.txt` |
+| Caladea | Cambria | `Caladea.txt` |
+| Roboto | | `Roboto.txt` |
+| Open Sans | | `OpenSans.txt` |
+| Poppins | | `Poppins.txt` |
+| Playfair Display | | `PlayfairDisplay.txt` |
+| Caveat | | `Caveat.txt` |
