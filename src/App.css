@@ -131,7 +131,8 @@
 
 /*
  * Fixed to the window, so it stays in reach when a zoomed page is scrolled
- * sideways. It has two rows: one about the document, one about the work in hand.
+ * sideways. It has two rows: one about the document, and one bar holding
+ * everything that works on its pages.
  */
 .toolbar {
   position: fixed;
@@ -148,16 +149,14 @@
 }
 
 /*
- * The document's row: the file on the left, the tools in the middle, and the
- * way out on the right. The sides are equal while there is room, which keeps
- * the tools in the centre of the window; when there is not, the file name is
- * what gives way.
+ * The document's row: the file on the left, and the way in and out on the
+ * right. When there is too little room, the file name is what gives way.
  */
 .toolbar-main {
-  display: grid;
+  display: flex;
   flex-shrink: 0;
-  grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
+  justify-content: space-between;
   gap: var(--spacing-200);
   height: var(--toolbar-main-height);
   padding: 0 var(--spacing-200);
@@ -221,7 +220,7 @@
 
 .toolbar-actions {
   display: flex;
-  justify-content: flex-end;
+  flex-shrink: 0;
   gap: var(--spacing-75);
 }
 
@@ -242,11 +241,12 @@
   background: var(--color-hover);
 }
 
-/* The tools in the middle of the bar: the choice of what a click does, and beside it what is added in one go. */
+/* The tools: the choice of what a click does, and beside it what is added in one go. */
 .toolbar-tools {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
-  gap: var(--spacing-75);
+  gap: var(--spacing-50);
 }
 
 /* The choice of tool: one of them is always in use. */
@@ -254,8 +254,8 @@
   display: flex;
   flex-shrink: 0;
   gap: var(--spacing-25);
-  padding: var(--spacing-50);
-  border-radius: var(--radius-xl);
+  padding: var(--spacing-25);
+  border-radius: calc(var(--radius) + var(--spacing-25));
   background: var(--color-canvas);
 }
 
@@ -307,11 +307,13 @@
 }
 
 /*
- * The row about the work in hand: undo and redo, then the options of the tool
- * in use, then how large the pages are shown. It is tinted, to sit between
- * the white row above and the page area below.
+ * The bar of tools, in groups with a hairline between them: undo and redo,
+ * how large the pages are shown, the tools, and how new text looks. Every
+ * group is always there, so nothing has to be hunted for. It is tinted, to
+ * sit between the white row above and the page area below. When the window
+ * is too narrow for it all, the bar scrolls sideways.
  */
-.toolbar-options {
+.toolbar-bar {
   display: flex;
   flex: 1;
   align-items: center;
@@ -320,6 +322,12 @@
   padding: 0 var(--spacing-200);
   border-top: 1px solid var(--color-border);
   background: var(--color-subtle);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.toolbar-bar::-webkit-scrollbar {
+  display: none;
 }
 
 .toolbar-history {
@@ -360,36 +368,14 @@
   cursor: default;
 }
 
-/*
- * The options of the tool in use, and a line on what to do with it. On a
- * narrow screen this part scrolls sideways, while undo and zoom stay put.
- */
-.toolbar-context {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--spacing-200);
-  align-self: stretch;
-  min-width: 0;
-  /* Room for the focus ring of the first and last control. */
-  padding: 0 var(--spacing-50);
-  overflow-x: auto;
-  scrollbar-width: none;
-  /* Lets the line of advice be judged against the room this part has, not the window. */
-  container-type: inline-size;
-}
-
-.toolbar-context::-webkit-scrollbar {
-  display: none;
-}
-
+/* A line on what to do with the tool in use. It takes whatever room the controls leave at the end of the bar. */
 .toolbar-hint {
   display: flex;
   flex: 1 1 0;
   align-items: center;
   gap: var(--spacing-75);
   min-width: 0;
-  margin: 0;
+  margin: 0 0 0 var(--spacing-50);
   color: var(--color-text-muted);
   font-size: 13px;
 }
@@ -402,19 +388,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* The advice goes when there is too little room left to read it: sooner beside a tool's options than on its own. */
-@container (max-width: 700px) {
-  .toolbar-context.has-options .toolbar-hint {
-    display: none;
-  }
-}
-
-@container (max-width: 200px) {
-  .toolbar-hint {
-    display: none;
-  }
 }
 
 /* Zoom: three buttons joined into one control. */
@@ -478,6 +451,24 @@
   flex-shrink: 0;
   align-items: center;
   gap: var(--spacing-100);
+}
+
+/* Greyed out while no text is being added: there to be seen, with nothing yet to act on. */
+.text-style.is-off {
+  opacity: 0.45;
+}
+
+.text-style.is-off :disabled {
+  cursor: default;
+}
+
+/* Only the group as a whole is dimmed, not each control a second time. */
+.text-style.is-off .button:disabled {
+  opacity: 1;
+}
+
+.text-style.is-off .field:hover {
+  border-color: var(--color-border);
 }
 
 .text-style-group {
@@ -575,11 +566,11 @@
   color: var(--color-accent);
 }
 
-.toolbar-options .button {
+.toolbar-bar .button {
   height: 32px;
 }
 
-.toolbar-options .button.is-icon {
+.toolbar-bar .button.is-icon {
   width: 32px;
 }
 
@@ -1115,9 +1106,35 @@
 
 /*
  * As the window narrows, the toolbar gives up words before it gives up
- * controls: the labels of buttons whose icons say enough go first, and the
- * zoom, which a pinch can do instead, goes last.
+ * controls: the line of advice goes first, then the labels of buttons whose
+ * icons say enough. The zoom, which a pinch can do instead, goes last. What
+ * still does not fit is reached by scrolling the bar sideways.
  */
+@media (max-width: 1400px) {
+  .toolbar-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 1200px) {
+  .tool-label,
+  .toolbar-image .button-label {
+    display: none;
+  }
+
+  .tool {
+    width: 40px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .toolbar-image {
+    width: 36px;
+    justify-content: center;
+    padding: 0;
+  }
+}
+
 @media (max-width: 960px) {
   .toolbar-open .button-label,
   .toolbar-status-label {
@@ -1135,6 +1152,10 @@
     justify-content: center;
     padding: 0;
   }
+
+  .font-picker-button {
+    width: 150px;
+  }
 }
 
 @media (max-width: 720px) {
@@ -1144,22 +1165,8 @@
 }
 
 @media (max-width: 600px) {
-  .tool-label,
-  .toolbar-image .button-label,
   .toolbar-download .button-label {
     display: none;
-  }
-
-  .toolbar-image {
-    width: 36px;
-    justify-content: center;
-    padding: 0;
-  }
-
-  .tool {
-    width: 40px;
-    justify-content: center;
-    padding: 0;
   }
 
   .toolbar-download {
@@ -1168,7 +1175,8 @@
     padding: 0;
   }
 
-  .zoom {
+  .zoom,
+  .zoom + .toolbar-divider {
     display: none;
   }
 

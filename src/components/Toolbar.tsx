@@ -44,7 +44,7 @@ const IS_APPLE = /Mac|iPhone|iPad/.test(navigator.platform);
 const UNDO_SHORTCUT = IS_APPLE ? '⌘Z' : 'Ctrl+Z';
 const REDO_SHORTCUT = IS_APPLE ? '⇧⌘Z' : 'Ctrl+Y';
 
-/** What to do with each tool, said in a line beside its options. */
+/** What to do with each tool, said in a line at the end of the bar. */
 const HINTS: Record<Tool, string> = {
   'edit-text': 'Click any text to edit it. Drag text or an image to move it.',
   'add-text': 'Click the page to type. Press Enter to add the text, then drag it to move it.',
@@ -52,9 +52,10 @@ const HINTS: Record<Tool, string> = {
 
 /**
  * The bar above an open document, in two rows. The first is about the
- * document: which file it is, the tools for changing it, and getting the file out.
- * The second is about the work in hand: undo and redo, the options of the
- * tool in use, and how large the pages are shown.
+ * document: which file it is, and getting it in and out. The second holds
+ * everything that works on the pages, in groups, and every group is always
+ * there: undo and redo, how large the pages are shown, the tools, and how
+ * new text looks.
  */
 export function Toolbar({
   fileName,
@@ -106,22 +107,6 @@ export function Toolbar({
           </span>
         </div>
 
-        <div className="toolbar-tools">
-          <ToolSwitch tool={tool} onTool={onTool} />
-          <button
-            type="button"
-            className="button is-quiet has-icon toolbar-image"
-            onClick={onAddImage}
-            disabled={opening}
-            // The label is hidden on a narrow screen, so the name is given here too.
-            aria-label="Add image"
-            title="Add an image from this device. You can also drop one on a page."
-          >
-            <ImageIcon size={18} weight="bold" aria-hidden="true" />
-            <span className="button-label">Add image</span>
-          </button>
-        </div>
-
         <div className="toolbar-actions">
           <button
             type="button"
@@ -149,7 +134,7 @@ export function Toolbar({
         </div>
       </div>
 
-      <div className="toolbar-options">
+      <div className="toolbar-bar">
         <div className="toolbar-history" role="group" aria-label="Undo and redo">
           <button
             type="button"
@@ -174,15 +159,34 @@ export function Toolbar({
         </div>
         <span className="toolbar-divider" aria-hidden="true" />
 
-        <div className={tool === 'add-text' ? 'toolbar-context has-options' : 'toolbar-context'}>
-          {tool === 'add-text' && <TextStyleControls style={textStyle} onStyle={onTextStyle} />}
-          <p className="toolbar-hint">
-            <CursorClickIcon size={16} aria-hidden="true" />
-            <span>{HINTS[tool]}</span>
-          </p>
-        </div>
-
         <ZoomControl zoom={zoom} onZoom={onZoom} onFit={onFit} />
+        <span className="toolbar-divider" aria-hidden="true" />
+
+        <div className="toolbar-tools">
+          <ToolSwitch tool={tool} onTool={onTool} />
+          <button
+            type="button"
+            className="button is-quiet has-icon toolbar-image"
+            onClick={onAddImage}
+            disabled={opening}
+            // The label is hidden on a narrow screen, so the name is given here too.
+            aria-label="Add image"
+            title="Add an image from this device. You can also drop one on a page."
+          >
+            <ImageIcon size={18} weight="bold" aria-hidden="true" />
+            <span className="button-label">Add image</span>
+          </button>
+        </div>
+        <span className="toolbar-divider" aria-hidden="true" />
+
+        {/* Always in view, so it is plain what can be chosen; in use only while text is being added. */}
+        <TextStyleControls style={textStyle} disabled={tool !== 'add-text'} onStyle={onTextStyle} />
+
+        {/* Cut short when the bar has little room left, so the whole of it is also there on hover. */}
+        <p className="toolbar-hint" title={HINTS[tool]}>
+          <CursorClickIcon size={16} aria-hidden="true" />
+          <span>{HINTS[tool]}</span>
+        </p>
       </div>
     </header>
   );
