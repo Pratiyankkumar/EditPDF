@@ -7,6 +7,10 @@ import { loadWebFont, useWebFont, webFontFamily } from '../webFonts.ts';
 interface Props {
   /** The family in use. */
   value: string;
+  /** True when the font cannot be changed just now. */
+  disabled?: boolean;
+  /** What the button says of itself when the pointer rests on it. */
+  title?: string;
   onChange(familyId: string): void;
 }
 
@@ -30,7 +34,7 @@ function loadAll(): Promise<unknown> {
 }
 
 /** A menu of the fonts new text can be written in, each named in its own letters. */
-export function FontPicker({ value, onChange }: Props) {
+export function FontPicker({ value, disabled = false, title = 'Font', onChange }: Props) {
   const [open, setOpen] = useState(false);
   // The font the arrow keys or the pointer are on, which Enter would choose.
   const [active, setActive] = useState(value);
@@ -81,12 +85,18 @@ export function FontPicker({ value, onChange }: Props) {
       if (!inside(root.current) && !inside(list.current)) setOpen(false);
     };
     const close = () => setOpen(false);
+    // The menu is placed under the button once. If the bar the button is in is scrolled, the two would part company.
+    const handleScroll = (event: Event) => {
+      if (event.target instanceof Element && root.current && event.target.contains(root.current)) setOpen(false);
+    };
     document.addEventListener('pointerdown', handlePointerDown, true);
     window.addEventListener('resize', close);
+    window.addEventListener('scroll', handleScroll, true);
     return () => {
       closed = true;
       document.removeEventListener('pointerdown', handlePointerDown, true);
       window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', handleScroll, true);
     };
   }, [open]);
 
@@ -143,7 +153,8 @@ export function FontPicker({ value, onChange }: Props) {
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={`Font: ${current?.name ?? value}`}
-        title="Font"
+        title={title}
+        disabled={disabled}
         onPointerEnter={() => void loadAll()}
         onFocus={() => void loadAll()}
         onClick={() => (open ? hide(false) : show())}
@@ -161,6 +172,7 @@ export function FontPicker({ value, onChange }: Props) {
 
       {/* Drawn at the top of the document, so that nothing the button sits in can cut the menu off. */}
       {open &&
+        !disabled &&
         createPortal(
           <div
             ref={list}
