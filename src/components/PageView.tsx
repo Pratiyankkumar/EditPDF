@@ -20,16 +20,30 @@ import {
   describeError,
   describeItemError,
   describeMoveError,
+  describePenRefused,
   DRAG_TO_DRAW,
+  ERASER_ONLY_DRAWINGS,
   LINE_CANNOT_MOVE,
   PAGE_LOCKED_FOR_ADDING,
   WHITEOUT_ONLY_HIDES,
   type Notice,
 } from '../messages.ts';
 import { PdfError, type PdfClient } from '../pdf/client.ts';
+import { minLength, thinOut } from '../pdf/drawing.ts';
 import type { HistoryState, ItemView, PageSize, PageSnapshot, RunView, TextStyle } from '../pdf/protocol.ts';
-import { isBox, isStroked, type ShapeKind } from '../pdf/shapeKinds.ts';
-import { commonestColor, isShapeTool, ITEM_NAMES, MIN_DRAWN_SIDE, STAMP_SIDE } from '../shapeTools.ts';
+import { hasEnds, isBox, isStroked, type DrawKind, type ShapeKind } from '../pdf/shapeKinds.ts';
+import {
+  commonestColor,
+  ERASER_SIZE,
+  isDrawTool,
+  isShapeTool,
+  ITEM_NAMES,
+  MIN_DRAWN_SIDE,
+  MIN_OUTLINE_SIDE,
+  PEN_TOLERANCE,
+  STAMP_SIDE,
+  type DrawnPick,
+} from '../shapeTools.ts';
 import type { Tool } from '../textTools.ts';
 import {
   boxBetween,
@@ -44,12 +58,15 @@ import {
   type Corner,
 } from './boxGeometry.ts';
 import { trackDrag } from './drag.ts';
+import { DrawingPreview } from './DrawingPreview.tsx';
+import { DrawnGhost } from './DrawnGhost.tsx';
 import { tip } from './tip.ts';
 import { ItemGhost } from './ItemGhost.tsx';
 import { NewTextEditor } from './NewTextEditor.tsx';
 import { baselineBelowMiddle, textWidth } from './newTextStyle.ts';
 import { pageElementId } from './pageElement.ts';
 import { RunEditor } from './RunEditor.tsx';
+import { RubberTrail } from './RubberTrail.tsx';
 import { RunGhost } from './RunGhost.tsx';
 import { ShapePreview } from './ShapePreview.tsx';
 
@@ -71,12 +88,18 @@ interface Props {
   textStyle: TextStyle;
   /** The colour of a highlight, a tick or a cross put on the page, written as #rrggbb. */
   shapeColor: string;
+  /** How thick the pen that draws is, in PDF points. */
+  strokeWidth: number;
   /** The line being edited, on this page or another, with the look chosen for it in the toolbar. */
   lineEdit: LineEdit | null;
   /** Called when a line of this page starts being edited. */
   onLineEdit(edit: LineEdit): void;
   /** Called when the edit with this id is over, kept or not. */
   onLineEditEnd(id: number): void;
+  /** Called when something drawn on this page is chosen, and again when how it looks changes. */
+  onDrawnPick(pick: DrawnPick): void;
+  /** Called when this page no longer has a drawing chosen. */
+  onDrawnPickEnd(pageIndex: number): void;
   /** An image to put on this page, or null when there is none on its way. */
   incoming: IncomingImage | null;
   /** Called once the page has taken charge of the incoming image. */
@@ -124,8 +147,26 @@ interface Moving {
 interface ItemDrag {
   item: ItemView;
   to: Box;
+  /** For a line or an arrow whose end is being dragged: x and y of where it starts, then of where it ends or points. */
+  ends?: Ends;
   /** True once it has been let go and is being changed in the PDF. */
   dropped: boolean;
+}
+
+/** The two ends of a line or an arrow: x and y of where it starts, then of where it ends or points. */
+type Ends = [number, number, number, number];
+
+/**
+ * Something on its way onto the page from the pen or a shape tool: being
+ * drawn, or drawn and being added to the PDF. Its points are in PDF points,
+ * x and y in turn, as a drawing is given to the PDF.
+ */
+interface NewDrawing {
+  id: number;
+  kind: DrawKind;
+  color: string;
+  width: number;
+  points: number[];
 }
 
 /** A shape on its way onto the page: being drawn, or drawn and being added to the PDF. Its box is in PDF points. */
@@ -134,6 +175,12 @@ interface NewShape {
   kind: ShapeKind;
   color: string;
   box: Box;
+}
+
+/** Where the eraser has been rubbed, and is being rubbed out of the PDF: x and y in turn, in PDF points. */
+interface PendingRub {
+  id: number;
+  points: number[];
 }
 
 /** An image that has been chosen and is being added to the PDF. Its box is in PDF points. */
@@ -165,6 +212,12 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
 };
 
+/** How far from the middle of a line or an arrow the button that removes it stands, in CSS pixels, and how large the button is. */
+const REMOVE_BUTTON_REACH = 34;
+const REMOVE_BUTTON_SIZE = 32;
+/** How closely the eraser's way is kept, in CSS pixels. The pointer reports more points than say where it went. */
+const RUB_TOLERANCE = 0.5;
+
 /** How close the button that removes an item may come to the top of its page before it goes below the item instead. */
 const REMOVE_BUTTON_ROOM = 44;
 /** The shortest side a tick or a cross can be dragged down to, in PDF points. */
@@ -182,6 +235,14 @@ const scaled = (box: Box, by: number): Box => ({ x: box.x * by, y: box.y * by, w
 
 const capitalised = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
+/** Where a line from one point reaches when it is kept level, upright or at 45°: the nearest such direction, at the same length. */
+function snapped(from: { x: number; y: number }, to: { x: number; y: number }): { x: number; y: number } {
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  const eighth = Math.PI / 4;
+  const angle = Math.round(Math.atan2(to.y - from.y, to.x - from.x) / eighth) * eighth;
+  return { x: from.x + Math.cos(angle) * length, y: from.y + Math.sin(angle) * length };
+}
+
 const sameBox = (a: Box, b: Box) =>
   Math.abs(a.x - b.x) < 0.5 &&
   Math.abs(a.y - b.y) < 0.5 &&
@@ -193,6 +254,8 @@ let nextNewTextId = 1;
 let nextNewShapeId = 1;
 // Said once in a tab, the first time something is covered.
 let saidWhiteoutOnlyHides = false;
+// Said once in a tab, the first time the eraser is rubbed over something it leaves alone.
+let saidEraserOnlyDrawings = false;
 
 /**
  * Reads the page colour beside a run, to paint behind the text field. The
@@ -296,9 +359,12 @@ export function PageView({
   tool,
   textStyle,
   shapeColor,
+  strokeWidth,
   lineEdit,
   onLineEdit,
   onLineEditEnd,
+  onDrawnPick,
+  onDrawnPickEnd,
   incoming,
   onIncomingTaken,
   onNotice,
@@ -323,6 +389,12 @@ export function PageView({
   // A whiteout or a highlight being drawn, and the shapes that have been drawn and are being added to the PDF.
   const [drawing, setDrawing] = useState<NewShape | null>(null);
   const [pendingShapes, setPendingShapes] = useState<NewShape[]>([]);
+  // The same for what the pen and the shape tools draw.
+  const [sketch, setSketch] = useState<NewDrawing | null>(null);
+  const [pendingDrawings, setPendingDrawings] = useState<NewDrawing[]>([]);
+  // Where the eraser is being rubbed, in PDF points, and the rubs that are being taken out of the PDF.
+  const [rub, setRub] = useState<number[] | null>(null);
+  const [pendingRubs, setPendingRubs] = useState<PendingRub[]>([]);
   const refocus = useRef<MovedLine | null>(null);
   // The image to put the keyboard on once the page shows it, and the last incoming image taken in hand.
   const focusItem = useRef<number | null>(null);
@@ -421,7 +493,12 @@ export function PageView({
     if (selectedItem === null) return;
     const letGoElsewhere = ({ target }: Event) => {
       const onItem = target instanceof Element && container.current?.contains(target) && target.closest('[data-item-ui]');
-      if (!onItem) setSelectedItem(null);
+      // The pen and the colours in the toolbar are a chosen drawing's to use, so going to them keeps hold of it.
+      const onItsLook =
+        target instanceof Element &&
+        target.closest('.text-style') !== null &&
+        shown.current?.items[selectedItem]?.draw !== undefined;
+      if (!onItem && !onItsLook) setSelectedItem(null);
     };
     window.addEventListener('pointerdown', letGoElsewhere, true);
     window.addEventListener('focusin', letGoElsewhere, true);
@@ -478,6 +555,8 @@ export function PageView({
 
   const adding = tool === 'add-text';
   const shapeTool = isShapeTool(tool) ? tool : null;
+  const drawTool = isDrawTool(tool) ? tool : null;
+  const erasing = tool === 'eraser';
 
   /** Keeps a dragged line on its page. Distances are in CSS pixels. */
   const withinPage = (run: RunView, dx: number, dy: number) => ({
@@ -520,6 +599,8 @@ export function PageView({
     !itemDrag &&
     pendingImages.length === 0 &&
     pendingShapes.length === 0 &&
+    pendingDrawings.length === 0 &&
+    pendingRubs.length === 0 &&
     snapshotZoom === zoom;
   const canMove = (run: RunView) => run.movable && idle;
 
@@ -600,14 +681,76 @@ export function PageView({
     if (event.button !== 0 || !snapshot || !idle) return;
     const from = snapshot;
     const box = boxOf(item);
-    // A whiteout or a highlight is stretched to any proportions. An image, a tick and a cross keep theirs.
+    // A whiteout, a highlight, a box and a circle are stretched to any proportions. An image, a tick, a cross
+    // and a freehand line keep theirs.
+    const free = isBox(item.kind) || item.kind === 'rect' || item.kind === 'ellipse';
+    // What is drawn can be no smaller than its pen, and a freehand line may be that thin already.
+    const least = item.draw
+      ? Math.min(item.draw.width + MIN_DRAWN_SIDE * zoom, Math.max(item.draw.width, Math.min(box.width, box.height)))
+      : item.kind === 'image'
+        ? MIN_SIDE
+        : MIN_STAMP_SIDE * zoom;
     const resized = (dx: number, dy: number) =>
-      isBox(item.kind)
-        ? resizeFreely(box, corner, dx, dy, pageBox, MIN_DRAWN_SIDE * zoom)
-        : resizeFromCorner(box, corner, dx, dy, pageBox, item.kind === 'image' ? MIN_SIDE : MIN_STAMP_SIDE * zoom);
+      free
+        ? resizeFreely(box, corner, dx, dy, pageBox, item.draw ? least : MIN_DRAWN_SIDE * zoom)
+        : resizeFromCorner(box, corner, dx, dy, pageBox, least);
     trackDrag(event, {
       onMove: (dx, dy) => setItemDrag({ item, to: resized(dx, dy), dropped: false }),
       onDrop: (dx, dy) => void changeItem(from, item, resized(dx, dy), true),
+      onCancel: () => setItemDrag(null),
+    });
+  };
+
+  /** Moves the ends of a line or an arrow, in the PDF. `ends` is in CSS pixels. */
+  const changeEnds = async (from: PageSnapshot, item: ItemView, ends: Ends) => {
+    const was = item.draw?.ends;
+    if (!was || ends.every((value, index) => Math.abs(value - was[index]) < 0.5)) {
+      setItemDrag(null);
+      return;
+    }
+    setItemDrag({ item, to: boxOf(item), ends, dropped: true });
+    setBusy(true);
+    onNotice(null);
+    try {
+      const inPoints = ends.map((value) => value / zoom) as Ends;
+      const result = await client.moveItemEnds(pageIndex, item.id, from.revision, inPoints, zoom, pixelRatio);
+      show(result.snapshot, zoom);
+      onEdited(result.history);
+    } catch (error) {
+      onNotice({ kind: 'error', text: describeItemError(error, ITEM_NAMES[item.kind]) });
+      onOutOfDate();
+    } finally {
+      setBusy(false);
+      setItemDrag(null);
+    }
+  };
+
+  /** Drags one end of a line or an arrow: the start when `which` is 0, the far end when it is 1. */
+  const startMovingEnd = (item: ItemView, which: 0 | 1, event: ReactPointerEvent) => {
+    const draw = item.draw;
+    if (event.button !== 0 || !snapshot || !idle || !draw?.ends) return;
+    const from = snapshot;
+    const was = draw.ends;
+    const half = draw.width / 2;
+    const least = minLength(draw.width / zoom) * zoom;
+    const moved = (dx: number, dy: number, shift: boolean): Ends => {
+      const fixed = { x: was[which === 0 ? 2 : 0], y: was[which === 0 ? 3 : 1] };
+      let end = { x: was[which * 2] + dx, y: was[which * 2 + 1] + dy };
+      // With Shift, the line is kept level, upright or at 45°.
+      if (shift) end = snapped(fixed, end);
+      // The ink stays on the page: the pen reaches half its thickness past the end.
+      end = { x: clamp(end.x, half, cssWidth - half), y: clamp(end.y, half, cssHeight - half) };
+      // An end dragged onto the other is held off it, so there is still a line.
+      const length = Math.hypot(end.x - fixed.x, end.y - fixed.y);
+      if (length < least) {
+        const along = length < 1e-6 ? { x: 1, y: 0 } : { x: (end.x - fixed.x) / length, y: (end.y - fixed.y) / length };
+        end = { x: fixed.x + along.x * least, y: fixed.y + along.y * least };
+      }
+      return which === 0 ? [end.x, end.y, fixed.x, fixed.y] : [fixed.x, fixed.y, end.x, end.y];
+    };
+    trackDrag(event, {
+      onMove: (dx, dy, shift) => setItemDrag({ item, to: boxOf(item), ends: moved(dx, dy, shift), dropped: false }),
+      onDrop: (dx, dy, shift) => void changeEnds(from, item, moved(dx, dy, shift)),
       onCancel: () => setItemDrag(null),
     });
   };
@@ -628,6 +771,56 @@ export function PageView({
       setBusy(false);
     }
   };
+
+  /** Gives something drawn another colour, another thickness of pen, or both, in the PDF. */
+  const restyleItem = async (item: ItemView, change: { color?: string; width?: number }) => {
+    const draw = item.draw;
+    if (!snapshot || !idle || !draw) return;
+    const look = {
+      ...(change.color !== undefined && change.color !== draw.color && { color: change.color }),
+      ...(change.width !== undefined && change.width !== draw.pen && { width: change.width }),
+    };
+    if (look.color === undefined && look.width === undefined) return;
+    setBusy(true);
+    onNotice(null);
+    try {
+      const result = await client.restyleItem(pageIndex, item.id, snapshot.revision, look, zoom, pixelRatio);
+      show(result.snapshot, zoom);
+      onEdited(result.history);
+    } catch (error) {
+      const refused = describePenRefused(error, ITEM_NAMES[item.kind]);
+      onNotice({ kind: 'error', text: refused ?? describeItemError(error, ITEM_NAMES[item.kind]) });
+      // A pen that was turned away left the page as it is on screen. After anything else it is read again.
+      if (!refused) onOutOfDate();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // The drawing in hand is made known to the toolbar, which shows its pen and its colour, and changes them.
+  const pickedItem =
+    tool === 'edit-text' && selectedItem !== null && snapshot && !snapshot.locked ? snapshot.items[selectedItem] : undefined;
+  const restylePicked = (change: { color?: string; width?: number }) => {
+    if (pickedItem) void restyleItem(pickedItem, change);
+  };
+  const restyleLatest = useRef(restylePicked);
+  useEffect(() => {
+    restyleLatest.current = restylePicked;
+  });
+  const pickedName = pickedItem?.draw ? ITEM_NAMES[pickedItem.kind] : null;
+  const pickedColor = pickedItem?.draw?.color ?? null;
+  const pickedPen = pickedItem?.draw?.pen ?? null;
+  useEffect(() => {
+    if (pickedName === null || pickedColor === null || pickedPen === null) return;
+    onDrawnPick({
+      pageIndex,
+      name: pickedName,
+      color: pickedColor,
+      width: pickedPen,
+      restyle: (change) => restyleLatest.current(change),
+    });
+    return () => onDrawnPickEnd(pageIndex);
+  }, [pickedName, pickedColor, pickedPen, pageIndex, onDrawnPick, onDrawnPickEnd]);
 
   /** The arrow keys move the image or shape in hand a step at a time, Delete removes it, and Esc lets go of it. */
   const handleItemKeyDown = (item: ItemView, event: KeyboardEvent<HTMLElement>) => {
@@ -706,15 +899,164 @@ export function PageView({
     }
   };
 
+  /** Draws on the page, in the PDF. Several drawings can be on their way at once, as when writing by hand. */
+  const addDrawing = async (drawn: NewDrawing) => {
+    setPendingDrawings((current) => [...current, drawn]);
+    onNotice(null);
+    try {
+      const { kind, color, width, points } = drawn;
+      const result = await client.addDrawing(pageIndex, kind, color, width, points, zoom, pixelRatio);
+      show(result.snapshot, zoom);
+      onEdited(result.history);
+    } catch (error) {
+      onNotice({ kind: 'error', text: describeAddItemError(error) });
+      onOutOfDate();
+    } finally {
+      setPendingDrawings((current) => current.filter((other) => other.id !== drawn.id));
+    }
+  };
+
   /** Where on the page a press or a click fell, in PDF points from the page's top-left corner. */
   const pointOnPage = (event: { clientX: number; clientY: number; currentTarget: Element }) => {
     const box = event.currentTarget.getBoundingClientRect();
     return { x: (event.clientX - box.left) / zoom, y: (event.clientY - box.top) / zoom };
   };
 
+  /** With the pen or a shape tool in hand, a drag across the page draws with it. */
+  const startSketching = (kind: DrawKind, event: ReactPointerEvent<HTMLDivElement>) => {
+    const id = nextNewShapeId++;
+    const color = shapeColor;
+    const width = strokeWidth;
+    // The ink stays on the page: the pen reaches half its thickness past each point.
+    const half = width / 2;
+    const onPage = (point: { x: number; y: number }) => ({
+      x: clamp(point.x, half, size.width - half),
+      y: clamp(point.y, half, size.height - half),
+    });
+    const from = onPage(pointOnPage(event));
+    const trail = [from.x, from.y];
+
+    const drawn = (dx: number, dy: number, shift: boolean): NewDrawing => {
+      let to = { x: from.x + dx / zoom, y: from.y + dy / zoom };
+      if (kind === 'pen') {
+        const { x, y } = onPage(to);
+        // The pointer says where it is more often than it moves.
+        if (x !== trail[trail.length - 2] || y !== trail[trail.length - 1]) trail.push(x, y);
+        return { id, kind, color, width, points: [...trail] };
+      }
+      if (hasEnds(kind)) {
+        // With Shift, a line is kept level, upright or at 45°.
+        if (shift) to = snapped(from, to);
+        to = onPage(to);
+        return { id, kind, color, width, points: [from.x, from.y, to.x, to.y] };
+      }
+      // With Shift, a box is a square and a circle is round: as wide as it is tall, by the longer of the two.
+      if (shift) {
+        const side = Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y));
+        to = { x: from.x + Math.sign(to.x - from.x || 1) * side, y: from.y + Math.sign(to.y - from.y || 1) * side };
+      }
+      // Worked out within the part of the page the middle of the pen may go, which is half a pen in from each edge.
+      const inner = { width: size.width - width, height: size.height - width };
+      const inset = (point: { x: number; y: number }) => ({ x: point.x - half, y: point.y - half });
+      const box = boxBetween(inset(from), inset(to), inner, MIN_OUTLINE_SIDE);
+      return {
+        id,
+        kind,
+        color,
+        width,
+        points: [box.x + half, box.y + half, box.x + box.width + half, box.y + box.height + half],
+      };
+    };
+
+    trackDrag(event, {
+      onMove: (dx, dy, shift) => setSketch(drawn(dx, dy, shift)),
+      onDrop: (dx, dy, shift) => {
+        setSketch(null);
+        const sketched = drawn(dx, dy, shift);
+        if (kind === 'pen') {
+          // The points are thinned out to what the line needs, as finely as the screen showed it.
+          void addDrawing({ ...sketched, points: thinOut(sketched.points, PEN_TOLERANCE / zoom) });
+          return;
+        }
+        if (hasEnds(kind)) {
+          const [x1, y1, x2, y2] = sketched.points;
+          if (Math.hypot(x2 - x1, y2 - y1) < minLength(width)) {
+            onNotice({ kind: 'info', text: DRAG_TO_DRAW[kind] });
+            return;
+          }
+        }
+        void addDrawing(sketched);
+      },
+      onCancel: () => setSketch(null),
+    });
+  };
+
+  /** Rubs out what was drawn where the eraser went, in the PDF. `points` are in PDF points. Several rubs can be on their way at once. */
+  const erase = async (points: number[]) => {
+    if (!snapshot) return;
+    const id = nextNewShapeId++;
+    setPendingRubs((current) => [...current, { id, points }]);
+    onNotice(null);
+    // Whether it went over something else that was added, or over text: things it does not take away.
+    const over = (box: Box) =>
+      points.some(
+        (value, index) =>
+          index % 2 === 0 &&
+          value * snapshotZoom >= box.x &&
+          value * snapshotZoom <= box.x + box.width &&
+          points[index + 1] * snapshotZoom >= box.y &&
+          points[index + 1] * snapshotZoom <= box.y + box.height,
+      );
+    const overSomethingElse = snapshot.items.some((item) => !item.draw && over(boxOf(item))) || snapshot.runs.some(over);
+    try {
+      const result = await client.erase(pageIndex, points, ERASER_SIZE / 2 / zoom, zoom, pixelRatio);
+      if (result.erased > 0) {
+        show(result.snapshot, zoom);
+        onEdited(result.history);
+      } else if (overSomethingElse && !saidEraserOnlyDrawings) {
+        saidEraserOnlyDrawings = true;
+        onNotice({ kind: 'info', text: ERASER_ONLY_DRAWINGS });
+      }
+    } catch (error) {
+      onNotice({ kind: 'error', text: describeItemError(error, 'drawing') });
+      onOutOfDate();
+    } finally {
+      setPendingRubs((current) => current.filter((other) => other.id !== id));
+    }
+  };
+
+  /** With the eraser in hand, a drag across the page rubs out what was drawn under it. */
+  const startRubbing = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const from = pointOnPage(event);
+    const trail = [from.x, from.y];
+    const rubbed = (dx: number, dy: number) => {
+      const x = from.x + dx / zoom;
+      const y = from.y + dy / zoom;
+      if (x !== trail[trail.length - 2] || y !== trail[trail.length - 1]) trail.push(x, y);
+      return [...trail];
+    };
+    trackDrag(event, {
+      onMove: (dx, dy) => setRub(rubbed(dx, dy)),
+      onDrop: (dx, dy) => {
+        setRub(null);
+        void erase(thinOut(rubbed(dx, dy), RUB_TOLERANCE / zoom));
+      },
+      onCancel: () => setRub(null),
+    });
+  };
+
   /** With the whiteout or the highlighter in hand, a drag across the page draws a box of it. */
   const startDrawing = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || !snapshot || snapshot.locked || !shapeTool || !isBox(shapeTool)) return;
+    if (event.button !== 0 || !snapshot || snapshot.locked) return;
+    if (erasing) {
+      startRubbing(event);
+      return;
+    }
+    if (drawTool) {
+      startSketching(drawTool, event);
+      return;
+    }
+    if (!shapeTool || !isBox(shapeTool)) return;
     const kind = shapeTool;
     const id = nextNewShapeId++;
     const from = pointOnPage(event);
@@ -737,11 +1079,37 @@ export function PageView({
 
   /** A click puts down a tick or a cross, centred where it fell. With the other two it only says how they are used. */
   const handleDrawClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (!snapshot || !shapeTool) return;
+    if (!snapshot || !(shapeTool || drawTool || erasing)) return;
+    if (erasing) {
+      // The eraser pressed and lifted rubs out what is under it. A page that is locked shows nothing to rub.
+      if (!snapshot.locked) {
+        const { x, y } = pointOnPage(event);
+        void erase([x, y]);
+      }
+      return;
+    }
     if (snapshot.locked) {
       onNotice({ kind: 'error', text: PAGE_LOCKED_FOR_ADDING });
       return;
     }
+    if (drawTool === 'pen') {
+      // The pen pressed and lifted leaves a dot, as for the dot of an i.
+      const half = strokeWidth / 2;
+      const { x, y } = pointOnPage(event);
+      void addDrawing({
+        id: nextNewShapeId++,
+        kind: 'pen',
+        color: shapeColor,
+        width: strokeWidth,
+        points: [clamp(x, half, size.width - half), clamp(y, half, size.height - half)],
+      });
+      return;
+    }
+    if (drawTool) {
+      onNotice({ kind: 'info', text: DRAG_TO_DRAW[drawTool] });
+      return;
+    }
+    if (!shapeTool) return;
     if (!isStroked(shapeTool)) {
       onNotice({ kind: 'info', text: DRAG_TO_DRAW[shapeTool] });
       return;
@@ -806,6 +1174,30 @@ export function PageView({
   }, [adding]);
 
   /**
+   * Where the button that removes a line or an arrow goes: off the middle of
+   * it, at right angles, above it where there is room. Its ends have handles
+   * on them, and a corner of its box may be one of its ends. Measured from
+   * the corner of the item's box, in CSS pixels.
+   */
+  const besideLine = (ends: Ends, box: Box) => {
+    const [x1, y1, x2, y2] = ends;
+    const length = Math.hypot(x2 - x1, y2 - y1) || 1;
+    const middle = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
+    // At right angles to the line: upwards, or to the right of one that stands upright.
+    let across = { x: (y2 - y1) / length, y: -(x2 - x1) / length };
+    if (across.y > 1e-6 || (Math.abs(across.y) <= 1e-6 && across.x < 0)) across = { x: -across.x, y: -across.y };
+    const half = REMOVE_BUTTON_SIZE / 2;
+    const at = (side: 1 | -1) => ({
+      x: middle.x + across.x * REMOVE_BUTTON_REACH * side,
+      y: middle.y + across.y * REMOVE_BUTTON_REACH * side,
+    });
+    let centre = at(1);
+    // Where that would take it off the page, or under the toolbar's side of it, it goes on the other side.
+    if (centre.y < REMOVE_BUTTON_ROOM - half || centre.x < half || centre.x > cssWidth - half) centre = at(-1);
+    return { left: centre.x - half - box.x, top: centre.y - half - box.y };
+  };
+
+  /**
    * Which layer a line, an image or a shape is on: a line that an image is
    * drawn over lies under that image for the pointer too, and a line written
    * across an image lies over it. A page with nothing added has only the one layer.
@@ -838,7 +1230,12 @@ export function PageView({
     <div
       ref={container}
       id={pageElementId(pageIndex)}
-      className={['page', adding && 'is-adding', shapeTool && 'is-drawing', (moving || itemDrag) && 'is-moving']
+      className={[
+        'page',
+        adding && 'is-adding',
+        (shapeTool || drawTool || erasing) && 'is-drawing',
+        (moving || itemDrag) && 'is-moving',
+      ]
         .filter(Boolean)
         .join(' ')}
       style={{ width: cssWidth, height: cssHeight }}
@@ -914,7 +1311,14 @@ export function PageView({
               return (
                 <Fragment key={`item-${item.id}`}>
                   <div
-                    className={['item', selected && 'is-selected', dragged && 'is-dragged', small && 'is-small']
+                    className={[
+                      'item',
+                      selected && 'is-selected',
+                      dragged && 'is-dragged',
+                      small && 'is-small',
+                      item.draw && 'is-drawn',
+                      item.draw?.ends && 'has-ends',
+                    ]
                       .filter(Boolean)
                       .join(' ')}
                     style={{ ...toStyle(box), zIndex: layerOf(item.order) + 1 }}
@@ -929,26 +1333,58 @@ export function PageView({
                     onClick={() => setSelectedItem(item.id)}
                     onFocus={() => setSelectedItem(item.id)}
                     onKeyDown={(event) => handleItemKeyDown(item, event)}
-                  />
+                  >
+                    {/* Something drawn is taken hold of by its line alone, so that what its box takes in can still be reached. */}
+                    {item.draw && (
+                      <svg className="item-line" style={{ left: -box.x, top: -box.y }} aria-hidden="true">
+                        <path d={item.draw.path} strokeWidth={Math.max(item.draw.width + 10, 16)} />
+                      </svg>
+                    )}
+                  </div>
                   {selected && !itemDrag && (
                     <div
-                      className={small ? 'item-controls is-small' : 'item-controls'}
+                      // A line or an arrow has its handles on its very ends, however small the box it lies in.
+                      className={small && !item.draw?.ends ? 'item-controls is-small' : 'item-controls'}
                       style={toStyle(box)}
                       data-item-ui=""
                     >
-                      {CORNERS.map((corner) => (
-                        <span
-                          key={corner}
-                          className={`item-handle is-${corner}`}
-                          aria-hidden="true"
-                          // Keeps the press from taking the keyboard away from the item.
-                          onMouseDown={(event) => event.preventDefault()}
-                          onPointerDown={(event) => startResizingItem(item, corner, event)}
-                        />
-                      ))}
+                      {item.draw?.ends
+                        ? // A line or an arrow has a handle on each end, which is dragged to where the end should be.
+                          ([0, 1] as const).map((which) => (
+                            <span
+                              key={which}
+                              className="item-handle is-end"
+                              style={{
+                                left: item.draw!.ends![which * 2] - box.x,
+                                top: item.draw!.ends![which * 2 + 1] - box.y,
+                              }}
+                              aria-hidden="true"
+                              // Keeps the press from taking the keyboard away from the item.
+                              onMouseDown={(event) => event.preventDefault()}
+                              onPointerDown={(event) => startMovingEnd(item, which, event)}
+                            />
+                          ))
+                        : CORNERS.map((corner) => (
+                            <span
+                              key={corner}
+                              className={`item-handle is-${corner}`}
+                              aria-hidden="true"
+                              // Keeps the press from taking the keyboard away from the item.
+                              onMouseDown={(event) => event.preventDefault()}
+                              onPointerDown={(event) => startResizingItem(item, corner, event)}
+                            />
+                          ))}
                       <button
                         type="button"
-                        className={item.y < REMOVE_BUTTON_ROOM ? 'item-remove is-below' : 'item-remove'}
+                        className={
+                          item.draw?.ends
+                            ? 'item-remove is-beside'
+                            : item.y < REMOVE_BUTTON_ROOM
+                              ? 'item-remove is-below'
+                              : 'item-remove'
+                        }
+                        // Beside a line or an arrow it stands off the middle, clear of the handles on the ends.
+                        style={item.draw?.ends ? besideLine(item.draw.ends, box) : undefined}
                         aria-label={`Remove ${name}`}
                         {...tip(`Remove ${name} (Delete)`)}
                         // On the far side of the button from the item, so the tip does not lie on what is to be removed.
@@ -963,15 +1399,24 @@ export function PageView({
                 </Fragment>
               );
             })}
-          {itemDrag && (
-            <ItemGhost
-              key={`${snapshot.revision}-item-${itemDrag.item.id}`}
-              page={canvas}
-              from={boxOf(itemDrag.item)}
-              to={itemDrag.to}
-              dropped={itemDrag.dropped}
-            />
-          )}
+          {itemDrag &&
+            (itemDrag.item.draw ? (
+              <DrawnGhost
+                key={`${snapshot.revision}-item-${itemDrag.item.id}`}
+                item={itemDrag.item}
+                to={itemDrag.to}
+                ends={itemDrag.ends}
+                dropped={itemDrag.dropped}
+              />
+            ) : (
+              <ItemGhost
+                key={`${snapshot.revision}-item-${itemDrag.item.id}`}
+                page={canvas}
+                from={boxOf(itemDrag.item)}
+                to={itemDrag.to}
+                dropped={itemDrag.dropped}
+              />
+            ))}
           {moving && <RunGhost key={`${snapshot.revision}-${moving.run.id}`} page={canvas} {...moving} />}
           {editing && (
             <RunEditor
@@ -998,10 +1443,20 @@ export function PageView({
         <ShapePreview key={added.id} kind={added.kind} color={added.color} box={scaled(added.box, zoom)} pending />
       ))}
       {drawing && <ShapePreview kind={drawing.kind} color={drawing.color} box={scaled(drawing.box, zoom)} />}
-      {/* With a shape tool in hand the whole page is for drawing on: nothing under this takes the pointer. */}
-      {shapeTool && snapshot && (
+      {pendingDrawings.map(({ id, ...added }) => (
+        <DrawingPreview key={id} {...added} zoom={zoom} pending />
+      ))}
+      {sketch && (
+        <DrawingPreview kind={sketch.kind} color={sketch.color} width={sketch.width} points={sketch.points} zoom={zoom} />
+      )}
+      {pendingRubs.map((rubbed) => (
+        <RubberTrail key={rubbed.id} points={rubbed.points} zoom={zoom} />
+      ))}
+      {rub && <RubberTrail points={rub} zoom={zoom} />}
+      {/* With a shape tool, the pen or the eraser in hand the whole page is for drawing on: nothing under this takes the pointer. */}
+      {(shapeTool || drawTool || erasing) && snapshot && (
         <div
-          className={`draw-layer is-${shapeTool}`}
+          className={`draw-layer is-${shapeTool ?? drawTool ?? 'eraser'}`}
           // Keeps the drag from selecting text elsewhere on the screen.
           onMouseDown={(event) => event.preventDefault()}
           onPointerDown={startDrawing}

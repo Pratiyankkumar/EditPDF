@@ -117,6 +117,34 @@ These four are *shapes*. Together with images they are the editor's *items*: thi
 
 A highlight is a box, and is not tied to the text under it.
 
+## How drawing works
+
+The pencil draws freehand, and the Shapes menu (`src/components/ShapeMenu.tsx`) has a line, an arrow, a box and a circle. These five are items too, so they are found, moved, removed and undone by the code above. They differ from the four shapes in one way: a tick thickens as it grows, and a drawing must not.
+
+1. A drawing is one path object. Its points are in PDF points, measured down from the top left corner of the box the path lies in, and its matrix only turns it the way the reader sees the page and puts that corner in place (`src/pdf/draw.ts`). Nothing is stretched, so the pen keeps the thickness it was given, on a page stored sideways as well.
+2. The outline of each kind is worked out in one place, `src/pdf/drawing.ts`, which knows nothing of PDFium or the screen. The page shows that same outline while the pointer is down (`src/components/DrawingPreview.tsx`), so what is seen while drawing is what is saved. `src/pdf/path.ts` writes an outline into a path object and reads it back.
+3. A freehand line is thinned before it is saved (`thinOut`), dropping points that lie within three quarters of a screen pixel of the line through their neighbours. Each corner that is left is rounded with a curve that strays from the corner by at most 0.35 of a point, so a fast stroke is smooth and a sharp turn stays sharp. A press with no movement leaves a dot.
+4. An arrow is a line with a filled head. The line stops short inside the head, and the head's tip is pulled back by half the pen, so the ink ends exactly at the point that was dragged to.
+5. Moving a drawing only changes where its matrix puts it. Resizing it, or moving an end of a line or an arrow, makes the object afresh, since its points have changed. The new object goes back in at the place in the page's order the old one had, so it does not jump in front of things added after it.
+6. Each kind has its own label (`EditPDFPen`, `EditPDFLine`, `EditPDFArrow`, `EditPDFBox`, `EditPDFCircle`). When a file is opened, the path, the thickness and the colour are read back from the object itself. A labelled path whose matrix is not the plain one the editor writes, as when other software has scaled it, is left alone.
+7. On screen a drawing is taken hold of by its line and not by its box: the box lets the pointer through, and a wide unseen copy of the line inside it takes the press (`.item-line` in `src/App.css`). So text inside a box or under an arrow can still be clicked. A box and a circle stretch to any proportions, a freehand line keeps its own, and a line or an arrow has a handle on each end instead of corners (`moveItemEnds`). While one is dragged, `src/components/DrawnGhost.tsx` draws where it will go.
+8. With Shift held, a line or an arrow snaps to steps of 45°, and a box or a circle is kept square or round (`src/components/drag.ts` passes the key on).
+
+9. While a drawing is chosen with Edit text, the pen and the colours in the toolbar are its own (`DrawnPick` in `src/shapeTools.ts`), and changing them makes the object afresh at the same depth (`restyleDrawing`). The middle of its line stays where it is, so a thicker pen spreads on both sides, and an arrow gets a head to suit its new pen. A pen too thick for the page's edge, or for so short a line, is turned away before anything is changed. A colour picked in the browser's colour window is applied when the window closes, not for every colour the pointer passes over.
+
+The pen can be 1 to 12 points thick in the toolbar; the PDF layer takes 0.25 to 40.
+
+## How the eraser works
+
+The eraser rubs out what the pencil and the shapes drew, and nothing else on the page.
+
+1. On screen it is a circle 18 pixels across at any zoom (`ERASER_SIZE`), so zooming in rubs more finely. The page takes the way its middle went, in PDF points, and shows it as a pale band until the PDF has caught up (`src/components/RubberTrail.tsx`).
+2. `rubOut` in `src/pdf/drawing.ts` does the geometry, and knows nothing of PDFium. It walks each line and curve of a path a point at a time, finds the places that come within reach of where the eraser went, and then closes in on where the eraser's edge crossed. What is left is returned as pieces. Each piece keeps the very lines and curves it had: a curve is cut in two exactly, not redrawn as short lines. A piece under 0.6 of a point long is a crumb, and is dropped.
+3. The reach is the eraser's radius and half the pen, so the ink of a piece ends where the eraser's edge was.
+4. A freehand line that is touched is taken off the page, and each piece left of it goes back in as a freehand line of its own, in the same colour and thickness, at the depth the whole line had (`eraseDrawings` in `src/pdf/draw.ts`). A line, an arrow, a box or a circle that is touched goes whole: half an arrow is not an arrow. Only the line of a box counts, not its inside.
+5. One rub is one change to the page and one step for undo, however many drawings it went through. A rub that touches no drawing changes nothing and leaves no step. The first time that happens over text or something else that was added, the editor says what the eraser is for.
+6. Whiteout used to be shown with a rubber. It is now a brush, and the rubber is the eraser's.
+
 ## How signing works
 
 The Sign button opens a window (`src/components/SignatureDialog.tsx`) where a signature is drawn or typed. Either way the result is ink with nothing behind it, and it goes onto the page through the image code above. To the PDF, a signature is an image: it is moved, resized, removed and undone in the same way.

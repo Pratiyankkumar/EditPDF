@@ -8,7 +8,7 @@ import type {
   WorkerResponse,
   WorkerResults,
 } from './protocol.ts';
-import type { ShapeKind } from './shapeKinds.ts';
+import type { DrawKind, ShapeKind } from './shapeKinds.ts';
 
 /** A rectangle of a page, in PDF points from the page's top-left corner. */
 interface Rect {
@@ -116,7 +116,37 @@ export class PdfClient {
     return this.send<'addShape'>({ type: 'addShape', pageIndex, kind, color, x, y, width, height, zoom, pixelRatio });
   }
 
-  /** Moves an image or a shape, or changes its size, so that it fills `rect`. */
+  /**
+   * Draws on a page with a pen `width` points thick. `points` are x and y in
+   * turn, in PDF points from the page's top-left corner: every point of a
+   * freehand line, the two ends of a line or an arrow, or two opposite
+   * corners of a box or a circle. `color` is written as #rrggbb.
+   */
+  addDrawing(
+    pageIndex: number,
+    kind: DrawKind,
+    color: string,
+    width: number,
+    points: number[],
+    zoom: number,
+    pixelRatio: number,
+  ) {
+    return this.send<'addDrawing'>({ type: 'addDrawing', pageIndex, kind, color, width, points, zoom, pixelRatio });
+  }
+
+  /** Moves the ends of a line or an arrow: x and y of where it starts, then of where it ends or points. */
+  moveItemEnds(
+    pageIndex: number,
+    itemId: number,
+    revision: number,
+    ends: [number, number, number, number],
+    zoom: number,
+    pixelRatio: number,
+  ) {
+    return this.send<'moveItemEnds'>({ type: 'moveItemEnds', pageIndex, itemId, revision, ends, zoom, pixelRatio });
+  }
+
+  /** Moves an image, a shape or a drawing, or changes its size, so that it fills `rect`. */
   moveItem(pageIndex: number, itemId: number, revision: number, rect: Rect, zoom: number, pixelRatio: number) {
     const { x, y, width, height } = rect;
     return this.send<'moveItem'>({
@@ -131,6 +161,27 @@ export class PdfClient {
       zoom,
       pixelRatio,
     });
+  }
+
+  /** Gives something drawn another colour, another thickness of pen in PDF points, or both. */
+  restyleItem(
+    pageIndex: number,
+    itemId: number,
+    revision: number,
+    look: { color?: string; width?: number },
+    zoom: number,
+    pixelRatio: number,
+  ) {
+    return this.send<'restyleItem'>({ type: 'restyleItem', pageIndex, itemId, revision, ...look, zoom, pixelRatio });
+  }
+
+  /**
+   * Rubs out what was drawn where a rubber went. `points` are x and y in
+   * turn, in PDF points from the page's top-left corner, and `radius` is how
+   * far the rubber reaches from them.
+   */
+  erase(pageIndex: number, points: number[], radius: number, zoom: number, pixelRatio: number) {
+    return this.send<'erase'>({ type: 'erase', pageIndex, points, radius, zoom, pixelRatio });
   }
 
   /** Takes an image or a shape off its page. */

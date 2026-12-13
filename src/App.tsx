@@ -10,8 +10,9 @@ import { IMAGE_FILE_TYPES, isImageFile, prepareImage, type IncomingImage, type P
 import type { LineEdit, LineStyle } from './lineStyle.ts';
 import { describeError, IMAGE_NEEDS_DOCUMENT, IMAGE_UNREADABLE, type Notice } from './messages.ts';
 import { PdfClient } from './pdf/client.ts';
+import { DEFAULT_STROKE_WIDTH } from './pdf/drawing.ts';
 import type { HistoryState, PageSize, TextStyle } from './pdf/protocol.ts';
-import { DEFAULT_HIGHLIGHT_COLOR } from './shapeTools.ts';
+import { DEFAULT_HIGHLIGHT_COLOR, type DrawnPick } from './shapeTools.ts';
 import { toPreparedImage, type Signature } from './signatureImage.ts';
 import { DEFAULT_TEXT_STYLE, type Tool } from './textTools.ts';
 import { loadWebFont } from './webFonts.ts';
@@ -146,8 +147,12 @@ export default function App() {
   const [tool, setTool] = useState<Tool>('edit-text');
   const [textStyle, setTextStyle] = useState<TextStyle>(DEFAULT_TEXT_STYLE);
   const [highlightColor, setHighlightColor] = useState(DEFAULT_HIGHLIGHT_COLOR);
+  // How thick the pen is that draws freehand, and the lines, arrows, boxes and circles, in PDF points.
+  const [strokeWidth, setStrokeWidth] = useState(DEFAULT_STROKE_WIDTH);
   // The line being edited on whichever page it is, with the look chosen for it in the toolbar.
   const [lineEdit, setLineEdit] = useState<LineEdit | null>(null);
+  // Something drawn that is chosen on whichever page it is, for the toolbar to show and change how it looks.
+  const [drawnPick, setDrawnPick] = useState<DrawnPick | null>(null);
 
   const open = useCallback(
     async (name: string, readBytes: () => Promise<ArrayBuffer>) => {
@@ -251,6 +256,12 @@ export default function App() {
   const changeLineStyle = useCallback(
     (change: Partial<LineStyle>) =>
       setLineEdit((current) => current && { ...current, style: { ...current.style, ...change } }),
+    [],
+  );
+
+  // A page that lets go of its drawing must not take away the choice another page has made since.
+  const endDrawnPick = useCallback(
+    (pageIndex: number) => setDrawnPick((current) => (current?.pageIndex === pageIndex ? null : current)),
     [],
   );
 
@@ -431,12 +442,16 @@ export default function App() {
             tool={tool}
             textStyle={textStyle}
             highlightColor={highlightColor}
+            strokeWidth={strokeWidth}
             line={lineEdit}
+            // Only the tool that takes hold of things has one in hand.
+            picked={tool === 'edit-text' ? drawnPick : null}
             onTool={setTool}
             onAddImage={chooseImage}
             onSign={() => setSigning(true)}
             onTextStyle={(change) => setTextStyle((current) => ({ ...current, ...change }))}
             onHighlightColor={setHighlightColor}
+            onStrokeWidth={setStrokeWidth}
             onLineStyle={changeLineStyle}
             onUndo={() => void stepHistory('undo')}
             onRedo={() => void stepHistory('redo')}
@@ -459,11 +474,14 @@ export default function App() {
                 changedByLatestStep={step.pageIndex === pageIndex}
                 tool={tool}
                 textStyle={textStyle}
-                // Ticks and crosses are in the colour chosen for new text. The highlighter has its own.
+                // Ticks, crosses and what is drawn are in the colour chosen for new text. The highlighter has its own.
                 shapeColor={tool === 'highlight' ? highlightColor : textStyle.color}
+                strokeWidth={strokeWidth}
                 lineEdit={lineEdit}
                 onLineEdit={setLineEdit}
                 onLineEditEnd={endLineEdit}
+                onDrawnPick={setDrawnPick}
+                onDrawnPickEnd={endDrawnPick}
                 incoming={incoming?.pageIndex === pageIndex ? incoming : null}
                 onIncomingTaken={clearIncoming}
                 onNotice={setNotice}

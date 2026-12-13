@@ -3,11 +3,14 @@ import {
   CursorTextIcon,
   EraserIcon,
   HighlighterIcon,
+  PaintBrushBroadIcon,
+  PencilSimpleIcon,
   TextTIcon,
   XIcon,
   type Icon,
 } from '@phosphor-icons/react';
 import type { Tool } from '../textTools.ts';
+import { ShapeMenu } from './ShapeMenu.tsx';
 import { tip } from './tip.ts';
 
 interface Props {
@@ -32,7 +35,8 @@ const TOOLS: readonly ToolChoice[] = [
     id: 'whiteout',
     label: 'Whiteout',
     about: 'Drag over something to cover it. It is hidden, not deleted from the file.',
-    Icon: EraserIcon,
+    // A brush of correction fluid. The rubber is kept for the tool that rubs out.
+    Icon: PaintBrushBroadIcon,
     iconOnly: true,
   },
   {
@@ -44,6 +48,13 @@ const TOOLS: readonly ToolChoice[] = [
   },
   { id: 'tick', label: 'Tick', about: 'Click where you want one', Icon: CheckIcon, iconOnly: true },
   { id: 'cross', label: 'Cross', about: 'Click where you want one', Icon: XIcon, iconOnly: true },
+  {
+    id: 'pen',
+    label: 'Draw',
+    about: 'Draw freehand with a mouse, a finger or a pen',
+    Icon: PencilSimpleIcon,
+    iconOnly: true,
+  },
 ];
 
 /** The choice of tool: what a click on the page does. */
@@ -65,6 +76,17 @@ export function ToolSwitch({ tool, onTool }: Props) {
           {!iconOnly && <span className="tool-label">{label}</span>}
         </button>
       ))}
+      <ShapeMenu tool={tool} onTool={onTool} />
+      <button
+        type="button"
+        className={tool === 'eraser' ? 'tool is-icon is-active' : 'tool is-icon'}
+        aria-pressed={tool === 'eraser'}
+        aria-label="Eraser"
+        {...tip('Eraser', 'Rub over what you drew to take it away')}
+        onClick={() => onTool('eraser')}
+      >
+        <EraserIcon size={18} weight="bold" aria-hidden="true" />
+      </button>
     </div>
   );
 }

@@ -8,7 +8,9 @@ import {
   type Engine,
   type Matrix,
 } from './engine.ts';
-import type { ItemKind } from './shapeKinds.ts';
+import { endsOf, inkRect, movePath, type Step } from './drawing.ts';
+import { readPath, readStrokeColor, readStrokeWidth } from './path.ts';
+import { hasEnds, isDrawn, type DrawKind, type ItemKind } from './shapeKinds.ts';
 
 const PAGE_OBJECT_PATH = 2;
 const PAGE_OBJECT_IMAGE = 3;
@@ -23,12 +25,32 @@ export const ITEM_MARKS: Record<ItemKind, string> = {
   highlight: 'EditPDFHighlight',
   tick: 'EditPDFTick',
   cross: 'EditPDFCross',
+  pen: 'EditPDFPen',
+  line: 'EditPDFLine',
+  arrow: 'EditPDFArrow',
+  rect: 'EditPDFBox',
+  ellipse: 'EditPDFCircle',
 };
 
 const KINDS = Object.keys(ITEM_MARKS) as ItemKind[];
 
-/** The shortest side each kind may have on the page, in PDF points. A patch or a highlight may be a thin strip. */
-export const MIN_ITEM_SIDE: Record<ItemKind, number> = { image: 4, whiteout: 2, highlight: 2, tick: 4, cross: 4 };
+/**
+ * The shortest side each kind may have on the page, in PDF points. A patch or
+ * a highlight may be a thin strip. What is drawn with a pen may be as thin
+ * as the pen: a level line is no taller.
+ */
+export const MIN_ITEM_SIDE: Record<ItemKind, number> = {
+  image: 4,
+  whiteout: 2,
+  highlight: 2,
+  tick: 4,
+  cross: 4,
+  pen: 0,
+  line: 0,
+  arrow: 0,
+  rect: 0,
+  ellipse: 0,
+};
 
 /** What each kind is called in a message. */
 const NAMES: Record<ItemKind, string> = {
@@ -37,6 +59,11 @@ const NAMES: Record<ItemKind, string> = {
   highlight: 'A highlight',
   tick: 'A tick',
   cross: 'A cross',
+  pen: 'A drawing',
+  line: 'A line',
+  arrow: 'An arrow',
+  rect: 'A box',
+  ellipse: 'A circle',
 };
 
 /** How far an item may reach past the edge of its page and still count as on it, in PDF points. */
@@ -59,13 +86,28 @@ export interface ItemContext {
   viewHeight: number;
 }
 
-/** Something the editor added to a page that fills a box: an image, or one of the shapes. */
+/** What is known of something drawn with a pen, besides the box its ink falls in. */
+export interface Drawn {
+  /** Its path, in PDF points from the top-left corner of the page as shown. */
+  path: Step[];
+  /** The thickness of the pen, in PDF points. */
+  width: number;
+  /** Written as #rrggbb. */
+  color: string;
+  /** For a line or an arrow: x and y of where it starts, then of where it ends or points. */
+  ends?: [number, number, number, number];
+}
+
+/** Something the editor added to a page: an image, one of the shapes, or something drawn. */
 export interface AddedItem {
   handle: number;
   /** Position in the page's drawing order. */
   order: number;
   kind: ItemKind;
+  /** The part of the page it takes up. For something drawn, that is where its ink falls. */
   rect: ViewRect;
+  /** Set for something drawn with a pen. */
+  drawn?: Drawn;
 }
 
 /**
@@ -165,6 +207,75 @@ function fillsItsBox(engine: Engine, handle: number, box: Bounds): boolean {
   );
 }
 
+/** From the page's own units back to the page as shown: a distance, with no regard to where the page begins. */
+function toView(view: Matrix, x: number, y: number): { x: number; y: number } | undefined {
+  const [a, b, c, d] = view;
+  const determinant = a * d - b * c;
+  if (Math.abs(determinant) < 1e-9) return undefined;
+  return { x: (d * x - c * y) / determinant, y: (a * y - b * x) / determinant };
+}
+
+/** The part of the page, in its own units, that a rectangle of the page as shown covers. */
+export function boundsOfRect(view: Matrix, rect: ViewRect): Bounds {
+  const [a, b, c, d, e, f] = view;
+  const corners = [
+    [rect.x, rect.y],
+    [rect.x + rect.width, rect.y],
+    [rect.x, rect.y + rect.height],
+    [rect.x + rect.width, rect.y + rect.height],
+  ];
+  const xs = corners.map(([x, y]) => a * x + c * y + e);
+  const ys = corners.map(([x, y]) => b * x + d * y + f);
+  return { left: Math.min(...xs), bottom: Math.min(...ys), right: Math.max(...xs), top: Math.max(...ys) };
+}
+
+const twoDigits = (value: number) => Math.round(Math.min(255, Math.max(0, value))).toString(16).padStart(2, '0');
+
+/**
+ * Reads something drawn with a pen back off the page. Its path is kept in
+ * PDF points measured down from a corner of its own, and its matrix says
+ * where on the page as shown that corner is. Undefined if other software has
+ * since turned it, stretched it or redrawn it, which makes it no longer one
+ * the editor can take hold of.
+ */
+function readDrawn(
+  engine: Engine,
+  handle: number,
+  kind: DrawKind,
+  view: Matrix,
+  matrix: Matrix,
+): { rect: ViewRect; drawn: Drawn } | undefined {
+  const across = toView(view, matrix[0], matrix[1]);
+  const down = toView(view, matrix[2], matrix[3]);
+  const corner = toView(view, matrix[4] - view[4], matrix[5] - view[5]);
+  if (!across || !down || !corner) return undefined;
+  const slack = 1e-3;
+  if (
+    Math.abs(across.x - 1) > slack ||
+    Math.abs(across.y) > slack ||
+    Math.abs(down.x) > slack ||
+    Math.abs(down.y - 1) > slack
+  ) {
+    return undefined;
+  }
+  const own = readPath(engine, handle);
+  const width = readStrokeWidth(engine, handle);
+  const color = readStrokeColor(engine, handle);
+  if (!own || own[0]?.op !== 'M' || width === undefined || !(width > 0) || !color) return undefined;
+
+  const path = movePath(own, corner.x, corner.y);
+  const drawn: Drawn = {
+    path,
+    width,
+    color: `#${twoDigits(color.red)}${twoDigits(color.green)}${twoDigits(color.blue)}`,
+  };
+  if (hasEnds(kind)) {
+    drawn.ends = endsOf(kind, path, width);
+    if (!drawn.ends) return undefined;
+  }
+  return { rect: inkRect(path, width), drawn };
+}
+
 /** Lists the items the editor added to a page, in the order they are drawn. */
 export function readAddedItems(engine: Engine, page: number, viewWidth: number, viewHeight: number): AddedItem[] {
   const items: AddedItem[] = [];
@@ -176,6 +287,11 @@ export function readAddedItems(engine: Engine, page: number, viewWidth: number, 
     if (!kind) continue;
     view ??= readViewMatrix(engine, page, viewWidth, viewHeight);
     const matrix = readMatrix(engine, handle);
+    if (isDrawn(kind)) {
+      const read = readDrawn(engine, handle, kind, view, matrix);
+      if (read) items.push({ handle, order, kind, ...read });
+      continue;
+    }
     const rect = rectOf(view, matrix);
     // An item that has since been turned or redrawn by other software is left alone.
     if (!rect) continue;
@@ -201,8 +317,11 @@ export function moveItem(context: ItemContext, item: AddedItem, rect: ViewRect):
 
 /** Takes an item off its page. Returns the part of the page it covered. */
 export function removeItem(context: ItemContext, item: AddedItem): Bounds {
-  const { engine, page } = context;
-  const from = boundsOf(readMatrix(engine, item.handle));
+  const { engine, page, viewWidth, viewHeight } = context;
+  // Something drawn is not a square stretched over its box: what it covered is where its ink fell.
+  const from = item.drawn
+    ? boundsOfRect(readViewMatrix(engine, page, viewWidth, viewHeight), item.rect)
+    : boundsOf(readMatrix(engine, item.handle));
   if (!engine.FPDFPage_RemoveObject(page, item.handle)) throw new Error('That could not be removed');
   engine.FPDFPageObj_Destroy(item.handle);
   return from;
