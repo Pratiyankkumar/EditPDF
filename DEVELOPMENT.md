@@ -48,6 +48,16 @@ npx vite preview --base /EditPDF/
 4. Saving an edit means PDFium rewrites the whole page, and on some PDFs that changes how other things on the page look (see-through shapes turning solid, for one). So after every edit the session reads the page back from the saved bytes and compares it with how it looked before (`src/pdf/compare.ts`). If anything away from the edited text differs, the edit is undone and refused, and the text of that page is locked.
 5. Undo keeps a copy of the whole document from before each edit (up to 256 MB in total), so undoing gives back exactly the earlier file; undoing everything gives back the original file byte for byte.
 
+## How changing a line's look works
+
+While a line is being edited, the font, size, bold, italic and colour controls in the toolbar act on that line.
+
+1. `src/lineStyle.ts` holds the look of a line: its font, weight, slant, size and colour. The font is `null` while the line is in a font the PDF brought with it, which the font menu shows as Original font. `App.tsx` keeps the look chosen for the line being edited (`lineEdit`), the toolbar changes it, and `src/components/RunEditor.tsx` shows the line that way as it is typed.
+2. When the edit is kept, only what differs from the line's first look is sent with it (`restyleBetween`). A line whose look was left alone is edited exactly as before.
+3. In `src/pdf/edit.ts` a chosen font takes the place of the stand-in font of step 2 above, and must be able to draw every letter of the line. A new size is made by scaling the text's own matrix, which works whatever font the line is in and leaves its baseline where it was. A new colour is set as the text's fill colour. A line aligned right or centred stays on its edge or its middle.
+4. The PDF's own fonts come without a bold or an italic. So turning either on for a line still in its original font moves it to the editor's closest font (Liberation Sans, Serif or Mono), and the font menu says so.
+5. A press on the font, size or colour controls must not end the edit, as a press anywhere else does. So the field does not finish when it loses the keyboard: it finishes on a press outside itself and outside those controls, and takes the keyboard back once a choice is made.
+
 ## How adding text works
 
 The Add text tool puts a new line of text on top of a page, in a chosen font, size and colour.

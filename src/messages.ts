@@ -48,6 +48,18 @@ export function describeEdit(summary: EditSummary): Notice | null {
   };
 }
 
+/** Wording for a failure to keep an edit to a line. `fontChosen` is true when the line was being set in a font picked for it. */
+export function describeEditError(error: unknown, fontChosen: boolean): string {
+  if (fontChosen && error instanceof PdfError && error.code === 'unsupported-characters') {
+    const characters = listCharacters(error.characters);
+    // Scripts whose letters join or reorder are beyond every font here, so another font would not help.
+    return error.characters.every((char) => needsShaping(char.codePointAt(0) ?? 0))
+      ? `This editor cannot write these characters yet: ${characters}. Remove them to save the line.`
+      : `This font cannot draw these characters: ${characters}. Remove them, or try another font.`;
+  }
+  return describeError(error);
+}
+
 /** Wording for a failure to add new text. */
 export function describeAddError(error: unknown): string {
   if (error instanceof PdfError && error.code === 'unsupported-characters') {

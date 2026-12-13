@@ -70,7 +70,8 @@ async function handle(request: WorkerRequest): Promise<Handled<WorkerRequest['ty
     }
     case 'edit': {
       const current = requireSession();
-      const outcome = await current.edit(request.pageIndex, request.runId, request.revision, request.text);
+      const { pageIndex, runId, revision, text, restyle } = request;
+      const outcome = await current.edit(pageIndex, runId, revision, text, restyle);
       const snapshot = current.snapshot(request.pageIndex, request.zoom, request.pixelRatio);
       return { result: { summary: outcome, snapshot, history: current.history }, transfer: [snapshot.pixels] };
     }

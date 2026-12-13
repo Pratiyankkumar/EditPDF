@@ -1,7 +1,7 @@
-import { placeText, prepareText, type TextPosition } from './add.ts';
+import { MAX_TEXT_SIZE, MIN_TEXT_SIZE, parseColor, placeText, prepareText, type TextPosition } from './add.ts';
 import { addPageCoverage, analysePage, emSize, type CoverageMap, type PageAnalysis, type Run } from './analysis.ts';
 import { countChangedPixels, type PixelRect } from './compare.ts';
-import { applyRunEdit, UnsupportedCharactersError, type EditOutcome } from './edit.ts';
+import { applyRunEdit, UnsupportedCharactersError, type EditOutcome, type Restyle } from './edit.ts';
 import { applyRunMove, type MoveDistance } from './move.ts';
 import {
   openDocument,
@@ -13,11 +13,11 @@ import {
   type Engine,
   type OpenDocument,
 } from './engine.ts';
-import { recogniseFace } from './catalogue.ts';
+import { recogniseFace, resolveFace } from './catalogue.ts';
 import { classifyFont, EmbeddedFonts, FontFiles, type FontLoader, type FontStyle } from './fonts.ts';
 import { placeImage, type ImageSource } from './image.ts';
 import { moveItem, readAddedItems, removeItem, type AddedItem, type ItemContext, type ViewRect } from './item.ts';
-import type { HistoryState, ItemView, PageSize, PageSnapshot, RunView, TextStyle } from './protocol.ts';
+import type { HistoryState, ItemView, PageSize, PageSnapshot, RunView, TextRestyle, TextStyle } from './protocol.ts';
 import { placeShape } from './shape.ts';
 import type { ShapeKind } from './shapeKinds.ts';
 
@@ -333,16 +333,35 @@ export class DocumentSession {
   }
 
   /**
-   * Replaces the text of one run. `revision` must match the snapshot the run came from.
+   * Replaces the text of one run, and gives it another font, size or colour
+   * if `restyle` asks for one. `revision` must match the snapshot the run came from.
    * Throws PageDamageError, leaving the document as it was, if the saved page
    * would differ anywhere other than the edited text.
    */
-  async edit(pageIndex: number, runId: number, revision: number, text: string): Promise<EditOutcome> {
+  async edit(
+    pageIndex: number,
+    runId: number,
+    revision: number,
+    text: string,
+    restyle: TextRestyle = {},
+  ): Promise<EditOutcome> {
     const page = this.loadPage(pageIndex);
     const run = page.revision === revision ? this.analyse(page).runs[runId] : undefined;
     if (!run) throw new StalePageError();
 
-    const margin = CHECK_MARGIN_EM * emSize(run.segments[0].object);
+    // Checked first: a look that cannot be given is turned away with the document untouched.
+    const look: Restyle = {};
+    if (restyle.font) look.face = resolveFace(restyle.font.fontId, restyle.font.bold, restyle.font.italic);
+    if (restyle.size !== undefined) {
+      if (!Number.isFinite(restyle.size) || restyle.size < MIN_TEXT_SIZE || restyle.size > MAX_TEXT_SIZE) {
+        throw new Error(`Text can be from ${MIN_TEXT_SIZE} to ${MAX_TEXT_SIZE} points in size`);
+      }
+      look.size = restyle.size;
+    }
+    if (restyle.color !== undefined) look.color = parseColor(restyle.color);
+
+    // The check leaves room for the soft edges of the letters at whichever size is the larger.
+    const margin = CHECK_MARGIN_EM * Math.max(emSize(run.segments[0].object), look.size ?? 0);
     return this.change(pageIndex, margin, async () => {
       const { outcome, area } = await applyRunEdit(
         {
@@ -354,6 +373,7 @@ export class DocumentSession {
         },
         run,
         text,
+        look,
       );
       return { value: outcome, areas: [area] };
     });

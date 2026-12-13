@@ -6,14 +6,21 @@ import { loadWebFont, useWebFont, webFontFamily } from '../webFonts.ts';
 import { tip } from './tip.ts';
 
 interface Props {
-  /** The family in use. */
-  value: string;
+  /** The family in use, or null for a font the PDF brought with it. */
+  value: string | null;
+  /** True to offer, above the families, the font the PDF brought with it. */
+  offerOriginal?: boolean;
   /** True when the font cannot be changed just now. */
   disabled?: boolean;
   /** What the button says of itself when the pointer rests on it, or null for nothing. */
   tip?: string | null;
-  onChange(familyId: string): void;
+  /** Called with the family chosen, or with null for the font the PDF brought with it. */
+  onChange(familyId: string | null): void;
 }
+
+/** Stands in the menu for the font the PDF brought with it, which is not one of the families. */
+const ORIGINAL = 'original';
+const ORIGINAL_NAME = 'Original font';
 
 const GROUPS: ReadonlyArray<{ kind: FontKind; label: string }> = [
   { kind: 'sans', label: 'Sans serif' },
@@ -35,10 +42,19 @@ function loadAll(): Promise<unknown> {
 }
 
 /** A menu of the fonts new text can be written in, each named in its own letters. */
-export function FontPicker({ value, disabled = false, tip: tipText = 'Font', onChange }: Props) {
+export function FontPicker({
+  value,
+  offerOriginal = false,
+  disabled = false,
+  tip: tipText = 'Font',
+  onChange,
+}: Props) {
+  const selected = value ?? ORIGINAL;
+  // Everything in the menu, from top to bottom.
+  const choices = [...(offerOriginal ? [ORIGINAL] : []), ...ORDERED.map((family) => family.id)];
   const [open, setOpen] = useState(false);
   // The font the arrow keys or the pointer are on, which Enter would choose.
-  const [active, setActive] = useState(value);
+  const [active, setActive] = useState(selected);
   const [place, setPlace] = useState<CSSProperties>({});
   const [, setFontsShown] = useState(0);
   const root = useRef<HTMLDivElement>(null);
@@ -46,7 +62,7 @@ export function FontPicker({ value, disabled = false, tip: tipText = 'Font', onC
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
   const optionId = (familyId: string) => `${id}-${familyId}`;
-  useWebFont(value, false, false);
+  useWebFont(value ?? undefined, false, false);
 
   const show = () => {
     const box = button.current?.getBoundingClientRect();
@@ -58,7 +74,7 @@ export function FontPicker({ value, disabled = false, tip: tipText = 'Font', onC
       width: MENU_WIDTH,
       maxHeight: window.innerHeight - top - MENU_MARGIN,
     });
-    setActive(value);
+    setActive(selected);
     setOpen(true);
   };
 
@@ -67,9 +83,9 @@ export function FontPicker({ value, disabled = false, tip: tipText = 'Font', onC
     if (returnFocus) button.current?.focus();
   };
 
-  const choose = (familyId: string) => {
+  const choose = (choice: string) => {
     hide(true);
-    if (familyId !== value) onChange(familyId);
+    if (choice !== selected) onChange(choice === ORIGINAL ? null : choice);
   };
 
   useEffect(() => {
@@ -106,8 +122,8 @@ export function FontPicker({ value, disabled = false, tip: tipText = 'Font', onC
   }, [open, active, id]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const index = ORDERED.findIndex((family) => family.id === active);
-    const last = ORDERED.length - 1;
+    const index = choices.indexOf(active);
+    const last = choices.length - 1;
     let next: number | undefined;
     switch (event.key) {
       case 'ArrowDown':
@@ -140,10 +156,10 @@ export function FontPicker({ value, disabled = false, tip: tipText = 'Font', onC
         return;
     }
     event.preventDefault();
-    setActive(ORDERED[next].id);
+    setActive(choices[next]);
   };
 
-  const current = findFamily(value);
+  const name = value === null ? ORIGINAL_NAME : (findFamily(value)?.name ?? value);
 
   return (
     <div ref={root} className="font-picker">
@@ -153,7 +169,7 @@ export function FontPicker({ value, disabled = false, tip: tipText = 'Font', onC
         className="field font-picker-button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={`Font: ${current?.name ?? value}`}
+        aria-label={`Font: ${name}`}
         // With the menu open, the tip would lie on top of it.
         {...(tipText && !open ? tip(tipText) : null)}
         disabled={disabled}
@@ -166,8 +182,8 @@ export function FontPicker({ value, disabled = false, tip: tipText = 'Font', onC
           show();
         }}
       >
-        <span className="font-picker-name" style={{ fontFamily: webFontFamily(value) }}>
-          {current?.name ?? value}
+        <span className="font-picker-name" style={value === null ? undefined : { fontFamily: webFontFamily(value) }}>
+          {name}
         </span>
         <CaretDownIcon size={12} weight="bold" aria-hidden="true" />
       </button>
@@ -186,6 +202,23 @@ export function FontPicker({ value, disabled = false, tip: tipText = 'Font', onC
             aria-activedescendant={optionId(active)}
             onKeyDown={handleKeyDown}
           >
+            {offerOriginal && (
+              <div
+                id={optionId(ORIGINAL)}
+                className={active === ORIGINAL ? 'font-option is-original is-active' : 'font-option is-original'}
+                role="option"
+                aria-selected={selected === ORIGINAL}
+                aria-label={`${ORIGINAL_NAME}, the one this line came in`}
+                onPointerMove={() => setActive(ORIGINAL)}
+                onClick={() => choose(ORIGINAL)}
+              >
+                <span className="font-option-name">{ORIGINAL_NAME}</span>
+                <span className="font-option-hint">the one this line came in</span>
+                {selected === ORIGINAL && (
+                  <CheckIcon className="font-option-check" size={14} weight="bold" aria-hidden="true" />
+                )}
+              </div>
+            )}
             {GROUPS.map(({ kind, label }) => (
               <div key={kind} role="group" aria-labelledby={`${id}-${kind}`}>
                 <div id={`${id}-${kind}`} className="font-menu-heading">

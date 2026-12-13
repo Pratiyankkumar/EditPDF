@@ -576,6 +576,12 @@
   white-space: nowrap;
 }
 
+/* The font a line came in, offered above the families. It is not one of them, so it is not set in its own letters. */
+.font-option.is-original .font-option-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
 .font-option-check {
   flex-shrink: 0;
   align-self: center;

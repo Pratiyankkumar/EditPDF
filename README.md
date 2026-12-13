@@ -12,6 +12,7 @@ There is no account, no watermark and nothing to install.
 
 - **Edits the text that is already there.** Click a line and type. The line itself is rewritten, not covered with a patch, so the saved PDF can still be searched, selected and copied.
 - **Keeps the original font when it can.** Many PDFs only carry the letters they already use. When a letter you type is missing, the line is redrawn in a close match and the editor tells you.
+- **Changes how a line looks.** While you edit a line, pick another font, size or colour for it, or make it bold or italic. Leave them alone and the line keeps the look it came with.
 - **Adds new text.** Pick one of ten fonts, a size and a colour, with bold and italic.
 - **Moves text.** Drag a line to another place on its page.
 - **Adds images.** Drop a photo, a logo or a scan of your signature onto a page, or pick one with the Add image button. Drag it into place, and drag a corner to resize it. PNG, JPEG, WebP and GIF files work, and see-through parts stay see-through.
@@ -35,15 +36,18 @@ Saving a change means rewriting the whole page, and on some PDFs that can alter 
 
 1. Open [editpdf.website/editor](https://editpdf.website/editor/) and choose a PDF, or drop one on the page. There are two samples to try if you have none to hand.
 2. Click a line and type. Press Enter to keep the change, or Esc to cancel it.
-3. To add an image, drop the file where you want it on a page. Click it to choose it, then drag it, or drag a corner.
-4. To sign, press Sign, draw or type your signature, and press Add to page. Then drag it to where it belongs.
-5. To hide something, pick Whiteout and drag over it. To highlight, pick the highlighter and drag across the words. To put down a tick or a cross, pick it and click the page. Esc puts the tool away.
-6. Anything you added can be changed later: with Edit text on, click it, then drag it, drag a corner, or remove it.
-7. Press download to save the edited PDF.
+3. To change how that line looks, pick a font, size or colour in the toolbar while you are editing it. The font menu starts on Original font, which is the one the line came in.
+4. To add an image, drop the file where you want it on a page. Click it to choose it, then drag it, or drag a corner.
+5. To sign, press Sign, draw or type your signature, and press Add to page. Then drag it to where it belongs.
+6. To hide something, pick Whiteout and drag over it. To highlight, pick the highlighter and drag across the words. To put down a tick or a cross, pick it and click the page. Esc puts the tool away.
+7. Anything you added can be changed later: with Edit text on, click it, then drag it, drag a corner, or remove it.
+8. Press download to save the edited PDF.
 
 ## What it cannot do yet
 
 - It edits one line at a time and does not push the following text along, so a much longer replacement can run into its neighbour.
+- A new font, size or colour goes on the whole line, not on a word or two within it.
+- Making a line bold or italic moves it to the closest font the editor has, because the PDF's own font has no bold or italic of itself to give.
 - Scanned pages are pictures, and have no text to edit.
 - Password protected files need the password removed first.
 - New text in scripts that join or reorder their letters, such as Hindi or Arabic, is turned away.
