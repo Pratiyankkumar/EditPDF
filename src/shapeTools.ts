@@ -1,4 +1,4 @@
-import type { ItemKind, ShapeKind } from './pdf/shapeKinds.ts';
+import { isDrawn, type DrawKind, type ItemKind, type ShapeKind } from './pdf/shapeKinds.ts';
 import type { Tool } from './textTools.ts';
 
 /** The colours of highlighter on offer. Each is pale enough for black text to read clearly through it. */
@@ -24,6 +24,17 @@ export function isShapeTool(tool: Tool): tool is ShapeKind {
   return SHAPE_TOOLS.includes(tool);
 }
 
+/** True for the tools that draw with a pen of a chosen thickness. */
+export function isDrawTool(tool: Tool): tool is DrawKind {
+  return isDrawn(tool);
+}
+
+/** The shortest side a box or a circle is drawn with, in PDF points. */
+export const MIN_OUTLINE_SIDE = 6;
+
+/** How far a freehand line may stray from where the pointer went when its points are thinned out, in CSS pixels. */
+export const PEN_TOLERANCE = 0.75;
+
 /** What each kind of thing on a page is called, in a label or a message. */
 export const ITEM_NAMES: Record<ItemKind, string> = {
   image: 'image',
@@ -31,6 +42,11 @@ export const ITEM_NAMES: Record<ItemKind, string> = {
   highlight: 'highlight',
   tick: 'tick',
   cross: 'cross',
+  pen: 'drawing',
+  line: 'line',
+  arrow: 'arrow',
+  rect: 'box',
+  ellipse: 'circle',
 };
 
 const hex = (value: number) => Math.round(value).toString(16).padStart(2, '0');

@@ -33,6 +33,8 @@ interface Props {
   textStyle: TextStyle;
   /** The colour of the highlighter, written as #rrggbb. */
   highlightColor: string;
+  /** How thick the pen that draws is, in PDF points. */
+  strokeWidth: number;
   /** The line being edited, if one is, with the look chosen for it. */
   line: LineEdit | null;
   onTool(tool: Tool): void;
@@ -42,6 +44,7 @@ interface Props {
   onSign(): void;
   onTextStyle(change: Partial<TextStyle>): void;
   onHighlightColor(color: string): void;
+  onStrokeWidth(width: number): void;
   /** Changes some parts of how the line being edited is to look. */
   onLineStyle(change: Partial<LineStyle>): void;
   onUndo(): void;
@@ -64,6 +67,11 @@ const HINTS: Record<Tool, string> = {
   highlight: 'Drag across what you want to highlight.',
   tick: 'Click where you want a tick.',
   cross: 'Click where you want a cross.',
+  pen: 'Drag to draw. Press Esc when you are done.',
+  line: 'Drag to draw a line. Hold Shift to keep it level, upright or at 45°.',
+  arrow: 'Drag towards what the arrow should point at. Hold Shift to keep it level, upright or at 45°.',
+  rect: 'Drag to draw a box. Hold Shift for a square.',
+  ellipse: 'Drag to draw a circle. Hold Shift to keep it perfectly round.',
 };
 /** Said in their place while a line is being edited. */
 const EDITING_HINT = 'Type your change, or pick a font, size or colour for this line. Press Enter to keep it.';
@@ -85,12 +93,14 @@ export function Toolbar({
   tool,
   textStyle,
   highlightColor,
+  strokeWidth,
   line,
   onTool,
   onAddImage,
   onSign,
   onTextStyle,
   onHighlightColor,
+  onStrokeWidth,
   onLineStyle,
   onUndo,
   onRedo,
@@ -223,9 +233,11 @@ export function Toolbar({
           style={textStyle}
           tool={tool}
           highlightColor={highlightColor}
+          strokeWidth={strokeWidth}
           line={line}
           onStyle={onTextStyle}
           onHighlightColor={onHighlightColor}
+          onStrokeWidth={onStrokeWidth}
           onLineStyle={onLineStyle}
         />
 

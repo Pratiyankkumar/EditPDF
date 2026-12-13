@@ -1,12 +1,13 @@
 import { DEFAULT_FONT_ID } from './pdf/catalogue.ts';
 import type { TextStyle } from './pdf/protocol.ts';
-import type { ShapeKind } from './pdf/shapeKinds.ts';
+import type { DrawKind, ShapeKind } from './pdf/shapeKinds.ts';
 
 /**
  * What a click on a page does: edits or moves what is there, starts a line of
- * new text, or puts down a whiteout, a highlight, a tick or a cross.
+ * new text, puts down a whiteout, a highlight, a tick or a cross, or draws
+ * freehand, a line, an arrow, a box or a circle.
  */
-export type Tool = 'edit-text' | 'add-text' | ShapeKind;
+export type Tool = 'edit-text' | 'add-text' | ShapeKind | DrawKind;
 
 /** Sizes offered for new text, in points. */
 export const TEXT_SIZES: readonly number[] = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72];

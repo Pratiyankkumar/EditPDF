@@ -3,7 +3,8 @@ import { TextBIcon, TextItalicIcon } from '@phosphor-icons/react';
 import type { LineEdit, LineStyle } from '../lineStyle.ts';
 import { findFamily } from '../pdf/catalogue.ts';
 import type { TextStyle } from '../pdf/protocol.ts';
-import { HIGHLIGHT_COLORS } from '../shapeTools.ts';
+import { STROKE_WIDTHS } from '../pdf/drawing.ts';
+import { HIGHLIGHT_COLORS, isDrawTool } from '../shapeTools.ts';
 import { TEXT_COLORS, TEXT_SIZES, type Tool } from '../textTools.ts';
 import { FontPicker } from './FontPicker.tsx';
 import { tip } from './tip.ts';
@@ -15,11 +16,14 @@ interface Props {
   tool: Tool;
   /** The colour of the highlighter, written as #rrggbb. */
   highlightColor: string;
+  /** How thick the pen that draws is, in PDF points. */
+  strokeWidth: number;
   /** The line being edited, if one is. While it is, these show how it looks, and change it. */
   line: LineEdit | null;
   /** Changes some parts of the style, leaving the rest as they are. */
   onStyle(change: Partial<TextStyle>): void;
   onHighlightColor(color: string): void;
+  onStrokeWidth(width: number): void;
   /** Changes some parts of how the line being edited is to look. */
   onLineStyle(change: Partial<LineStyle>): void;
 }
@@ -31,7 +35,7 @@ const NEEDS_TEXT = tip('How text looks', 'Click a line to change its look, or ch
 /** Said by the colours while they are greyed out. */
 const NEEDS_COLOR_TOOL = tip(
   'Colour',
-  'Click a line of text to change its colour, or choose Add text, the highlighter, a tick or a cross.',
+  'Click a line of text to change its colour, or choose a tool that adds something in colour.',
 );
 /** Said by bold and italic for a line still in a font the PDF brought with it, which has no other weight or slant to switch to. */
 const MOVES_TO_CLOSEST = 'The line changes to the closest font the editor has';
@@ -39,10 +43,22 @@ const MOVES_TO_CLOSEST = 'The line changes to the closest font the editor has';
 /**
  * How text looks: the line being edited, when there is one, and otherwise
  * what is put on the page next. The font, size, weight and slant are for
- * text. The colour is shared with ticks and crosses. The highlighter has
- * colours of its own, shown in their place while it is in hand.
+ * text. The colour is shared with ticks, crosses and whatever is drawn. The
+ * highlighter has colours of its own, shown in their place while it is in
+ * hand. While a pen or a shape is in hand, the size of text gives up its
+ * place to the thickness of the pen.
  */
-export function TextStyleControls({ style, tool, highlightColor, line, onStyle, onHighlightColor, onLineStyle }: Props) {
+export function TextStyleControls({
+  style,
+  tool,
+  highlightColor,
+  strokeWidth,
+  line,
+  onStyle,
+  onHighlightColor,
+  onStrokeWidth,
+  onLineStyle,
+}: Props) {
   // The colour last picked that is not one of the ready-made ones. It stays on offer after another is chosen.
   const [custom, setCustom] = useState(DEFAULT_CUSTOM_COLOR);
   // The line that colour was picked for, if it was picked for one.
@@ -52,7 +68,8 @@ export function TextStyleControls({ style, tool, highlightColor, line, onStyle, 
   const look: LineStyle = line ? line.style : style;
   const fontOff = !line && tool !== 'add-text';
   const highlighting = !line && tool === 'highlight';
-  const colorOff = !line && !(tool === 'add-text' || tool === 'tick' || tool === 'cross' || highlighting);
+  const drawing = !line && isDrawTool(tool);
+  const colorOff = !line && !(tool === 'add-text' || tool === 'tick' || tool === 'cross' || highlighting || drawing);
   const colors = highlighting ? HIGHLIGHT_COLORS : TEXT_COLORS;
   const color = highlighting ? highlightColor : look.color;
   const isPreset = TEXT_COLORS.some((choice) => choice.value === look.color);
@@ -101,23 +118,50 @@ export function TextStyleControls({ style, tool, highlightColor, line, onStyle, 
           tip={fontOff ? null : 'Font'}
           onChange={setFont}
         />
+      </div>
 
-        <select
-          className="field text-style-size"
-          aria-label="Size in points"
-          {...(fontOff ? null : tip('Size in points'))}
-          disabled={fontOff}
-          value={look.size}
-          onChange={(event) => setSize(Number(event.target.value))}
-        >
-          {sizes.map((size) => (
-            <option key={size} value={size}>
-              {size}
-            </option>
-          ))}
-        </select>
-        <span className="toolbar-divider" aria-hidden="true" />
+      {drawing ? (
+        <div className="text-style-part" role="group" aria-label="How the pen draws">
+          <select
+            className="field text-style-size"
+            aria-label="Thickness of the pen in points"
+            {...tip('Thickness of the pen')}
+            value={strokeWidth}
+            onChange={(event) => onStrokeWidth(Number(event.target.value))}
+          >
+            {STROKE_WIDTHS.map((width) => (
+              <option key={width} value={width}>
+                {width} pt
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <div className={fontOff ? 'text-style-part is-off' : 'text-style-part'} {...(fontOff ? NEEDS_TEXT : null)}>
+          <select
+            className="field text-style-size"
+            aria-label="Size in points"
+            {...(fontOff ? null : tip('Size in points'))}
+            disabled={fontOff}
+            value={look.size}
+            onChange={(event) => setSize(Number(event.target.value))}
+          >
+            {sizes.map((size) => (
+              <option key={size} value={size}>
+                {size}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <span className="toolbar-divider" aria-hidden="true" />
 
+      <div
+        className={fontOff ? 'text-style-part is-off' : 'text-style-part'}
+        role="group"
+        aria-label={line ? 'Weight and slant of this line' : 'Weight and slant of new text'}
+        {...(fontOff ? NEEDS_TEXT : null)}
+      >
         <div className="text-style-group">
           <button
             type="button"

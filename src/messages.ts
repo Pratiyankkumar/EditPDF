@@ -129,7 +129,11 @@ export const WHITEOUT_ONLY_HIDES =
   'where it can be searched for and copied. Do not use it to hide private details.';
 
 /** Shown when the page is clicked with a tool that is used by dragging. */
-export const DRAG_TO_DRAW: Record<'whiteout' | 'highlight', string> = {
+export const DRAG_TO_DRAW: Record<'whiteout' | 'highlight' | 'line' | 'arrow' | 'rect' | 'ellipse', string> = {
   whiteout: 'Drag across the part of the page you want to cover.',
   highlight: 'Drag across the part of the page you want to highlight.',
+  line: 'Drag from where the line should start to where it should end.',
+  arrow: 'Drag from where the arrow should start to what it should point at.',
+  rect: 'Drag from one corner of the box to the opposite one.',
+  ellipse: 'Drag across the part of the page the circle should go round.',
 };

@@ -1,5 +1,5 @@
 import type { FontFamily } from './catalogue.ts';
-import type { ItemKind, ShapeKind } from './shapeKinds.ts';
+import type { DrawKind, ItemKind, ShapeKind } from './shapeKinds.ts';
 
 /** Size of a page in PDF points. */
 export interface PageSize {
@@ -46,6 +46,20 @@ export interface ItemView {
   y: number;
   width: number;
   height: number;
+  /** Set for something drawn with the pen or a shape tool. Its box is then where its ink falls. */
+  draw?: DrawnView;
+}
+
+/** What the page on screen needs to know of something drawn, to take hold of it and to show it being moved. */
+export interface DrawnView {
+  /** Its path as SVG reads one, in CSS pixels from the page's top-left corner. */
+  path: string;
+  /** The thickness of the pen, in CSS pixels. */
+  width: number;
+  /** Written as #rrggbb. */
+  color: string;
+  /** For a line or an arrow: x and y of where it starts, then of where it ends or points, in CSS pixels. */
+  ends?: [number, number, number, number];
 }
 
 /**
@@ -181,6 +195,33 @@ export type WorkerRequest =
       pixelRatio: number;
     }
   | {
+      type: 'addDrawing';
+      pageIndex: number;
+      kind: DrawKind;
+      /** Written as #rrggbb. */
+      color: string;
+      /** The thickness of the pen, in PDF points. */
+      width: number;
+      /**
+       * x and y in turn, in PDF points from the top-left corner of the page as
+       * shown: every point of a freehand line, the two ends of a line or an
+       * arrow, or two opposite corners of a box or of the box a circle fills.
+       */
+      points: number[];
+      zoom: number;
+      pixelRatio: number;
+    }
+  | {
+      type: 'moveItemEnds';
+      pageIndex: number;
+      itemId: number;
+      revision: number;
+      /** x and y of where the line or arrow is to start, then of where it is to end or point, in PDF points. */
+      ends: [number, number, number, number];
+      zoom: number;
+      pixelRatio: number;
+    }
+  | {
       type: 'moveItem';
       pageIndex: number;
       itemId: number;
@@ -206,6 +247,8 @@ export interface WorkerResults {
   move: { snapshot: PageSnapshot; history: HistoryState };
   addImage: { snapshot: PageSnapshot; history: HistoryState };
   addShape: { snapshot: PageSnapshot; history: HistoryState };
+  addDrawing: { snapshot: PageSnapshot; history: HistoryState };
+  moveItemEnds: { snapshot: PageSnapshot; history: HistoryState };
   moveItem: { snapshot: PageSnapshot; history: HistoryState };
   removeItem: { snapshot: PageSnapshot; history: HistoryState };
   /** `pageIndex` is the page that changed, or null when there was nothing to undo or redo. */

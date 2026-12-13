@@ -2,10 +2,13 @@
 const DRAG_THRESHOLD = 4;
 
 export interface DragHandlers {
-  /** Called as the pointer moves, with how far it is from where it was pressed, in CSS pixels. */
-  onMove(dx: number, dy: number): void;
+  /**
+   * Called as the pointer moves, with how far it is from where it was pressed,
+   * in CSS pixels. `shift` says whether the Shift key was held as it moved.
+   */
+  onMove(dx: number, dy: number, shift: boolean): void;
   /** Called when the pointer is let go after a drag. */
-  onDrop(dx: number, dy: number): void;
+  onDrop(dx: number, dy: number, shift: boolean): void;
   /** Called when a drag is given up: Esc, or the pointer being taken away. */
   onCancel(): void;
 }
@@ -30,13 +33,17 @@ function swallowNextClick(): void {
  * calls none of the handlers. Scrolling the window during a drag counts as
  * movement, so what is dragged stays under the pointer.
  */
-export function trackDrag(press: { clientX: number; clientY: number; pointerId: number }, handlers: DragHandlers): void {
+export function trackDrag(
+  press: { clientX: number; clientY: number; pointerId: number; shiftKey?: boolean },
+  handlers: DragHandlers,
+): void {
   // A drag whose end was never seen, as when the pointer is let go outside the window, ends here.
   giveUpCurrent?.();
 
   const start = { x: press.clientX + window.scrollX, y: press.clientY + window.scrollY };
   let pointer = { x: press.clientX, y: press.clientY };
   let dragging = false;
+  let shift = press.shiftKey ?? false;
 
   const distance = () => ({ dx: pointer.x + window.scrollX - start.x, dy: pointer.y + window.scrollY - start.y });
 
@@ -44,7 +51,7 @@ export function trackDrag(press: { clientX: number; clientY: number; pointerId: 
     const { dx, dy } = distance();
     if (!dragging && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
     dragging = true;
-    handlers.onMove(dx, dy);
+    handlers.onMove(dx, dy, shift);
   };
 
   const handleMove = (event: PointerEvent) => {
@@ -55,6 +62,7 @@ export function trackDrag(press: { clientX: number; clientY: number; pointerId: 
       return;
     }
     pointer = { x: event.clientX, y: event.clientY };
+    shift = event.shiftKey;
     update();
   };
   const handleUp = (event: PointerEvent) => {
@@ -63,7 +71,7 @@ export function trackDrag(press: { clientX: number; clientY: number; pointerId: 
     if (!dragging) return;
     swallowNextClick();
     const { dx, dy } = distance();
-    handlers.onDrop(dx, dy);
+    handlers.onDrop(dx, dy, event.shiftKey);
   };
   const cancel = () => {
     stop();
@@ -72,7 +80,14 @@ export function trackDrag(press: { clientX: number; clientY: number; pointerId: 
   const handleCancel = (event: PointerEvent) => {
     if (event.pointerId === press.pointerId) cancel();
   };
+  // Shift pressed or let go with the pointer at rest changes what is being dragged out there and then.
+  const handleShift = (event: KeyboardEvent) => {
+    if (event.key !== 'Shift' || shift === event.shiftKey) return;
+    shift = event.shiftKey;
+    if (dragging) update();
+  };
   const handleKeyDown = (event: KeyboardEvent) => {
+    handleShift(event);
     if (event.key !== 'Escape' || !dragging) return;
     // Esc gives up the drag and nothing else.
     event.preventDefault();
@@ -88,6 +103,7 @@ export function trackDrag(press: { clientX: number; clientY: number; pointerId: 
     window.removeEventListener('scroll', update);
     window.removeEventListener('blur', cancel);
     window.removeEventListener('keydown', handleKeyDown, true);
+    window.removeEventListener('keyup', handleShift, true);
   }
 
   giveUpCurrent = cancel;
@@ -97,4 +113,5 @@ export function trackDrag(press: { clientX: number; clientY: number; pointerId: 
   window.addEventListener('scroll', update);
   window.addEventListener('blur', cancel);
   window.addEventListener('keydown', handleKeyDown, true);
+  window.addEventListener('keyup', handleShift, true);
 }

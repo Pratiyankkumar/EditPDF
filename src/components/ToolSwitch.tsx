@@ -3,11 +3,13 @@ import {
   CursorTextIcon,
   EraserIcon,
   HighlighterIcon,
+  PencilSimpleIcon,
   TextTIcon,
   XIcon,
   type Icon,
 } from '@phosphor-icons/react';
 import type { Tool } from '../textTools.ts';
+import { ShapeMenu } from './ShapeMenu.tsx';
 import { tip } from './tip.ts';
 
 interface Props {
@@ -44,6 +46,13 @@ const TOOLS: readonly ToolChoice[] = [
   },
   { id: 'tick', label: 'Tick', about: 'Click where you want one', Icon: CheckIcon, iconOnly: true },
   { id: 'cross', label: 'Cross', about: 'Click where you want one', Icon: XIcon, iconOnly: true },
+  {
+    id: 'pen',
+    label: 'Draw',
+    about: 'Draw freehand with a mouse, a finger or a pen',
+    Icon: PencilSimpleIcon,
+    iconOnly: true,
+  },
 ];
 
 /** The choice of tool: what a click on the page does. */
@@ -65,6 +74,7 @@ export function ToolSwitch({ tool, onTool }: Props) {
           {!iconOnly && <span className="tool-label">{label}</span>}
         </button>
       ))}
+      <ShapeMenu tool={tool} onTool={onTool} />
     </div>
   );
 }

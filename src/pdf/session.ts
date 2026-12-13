@@ -18,8 +18,10 @@ import { classifyFont, EmbeddedFonts, FontFiles, type FontLoader, type FontStyle
 import { placeImage, type ImageSource } from './image.ts';
 import { moveItem, readAddedItems, removeItem, type AddedItem, type ItemContext, type ViewRect } from './item.ts';
 import type { HistoryState, ItemView, PageSize, PageSnapshot, RunView, TextRestyle, TextStyle } from './protocol.ts';
+import { moveDrawing, moveEnds, placeDrawing } from './draw.ts';
+import { drawingPath, svgPath } from './drawing.ts';
 import { placeShape } from './shape.ts';
-import type { ShapeKind } from './shapeKinds.ts';
+import { hasEnds, isDrawn, type DrawKind, type ShapeKind } from './shapeKinds.ts';
 
 /** Largest image the editor will render for one page, in pixels. */
 const MAX_PAGE_PIXELS = 24_000_000;
@@ -277,6 +279,14 @@ export class DocumentSession {
           y: item.rect.y * zoom,
           width: item.rect.width * zoom,
           height: item.rect.height * zoom,
+          ...(item.drawn && {
+            draw: {
+              path: svgPath(item.drawn.path, zoom),
+              width: item.drawn.width * zoom,
+              color: item.drawn.color,
+              ends: item.drawn.ends && (item.drawn.ends.map((value) => value * zoom) as [number, number, number, number]),
+            },
+          }),
         }),
       ),
     };
@@ -463,16 +473,59 @@ export class DocumentSession {
   }
 
   /**
-   * Moves an image or a shape the editor added, or changes its size, so that
-   * it fills `rect`. `revision` must match the snapshot the item came from.
+   * Draws on top of a page with a pen `width` points thick. `points` are x
+   * and y in turn, in PDF points from the top-left corner of the page as
+   * shown: every point of a freehand line, the two ends of a line or an
+   * arrow, or two opposite corners of a box or of the box a circle fills.
+   * `color` is written as #rrggbb.
+   */
+  async addDrawing(pageIndex: number, kind: DrawKind, color: string, width: number, points: readonly number[]): Promise<void> {
+    const page = this.loadPage(pageIndex);
+    // Worked out first: a drawing that cannot be made is turned away with the document untouched.
+    if (!isDrawn(kind)) throw new Error('That is not something the pen draws');
+    parseColor(color);
+    const path = drawingPath(kind, points, width);
+    await this.change(pageIndex, ITEM_CHECK_MARGIN, async () => ({
+      value: undefined,
+      areas: [placeDrawing(this.itemContext(pageIndex, page), kind, color, width, path)],
+    }));
+  }
+
+  /**
+   * Moves an image, a shape or a drawing the editor added, or changes its
+   * size, so that it fills `rect`. `revision` must match the snapshot the
+   * item came from.
    */
   async moveItem(pageIndex: number, itemId: number, revision: number, rect: ViewRect): Promise<void> {
     const page = this.loadPage(pageIndex);
     const item = page.revision === revision ? this.itemsOn(pageIndex, page)[itemId] : undefined;
     if (!item) throw new StalePageError();
+    const { kind } = item;
     await this.change(pageIndex, ITEM_CHECK_MARGIN, async () => ({
       value: undefined,
-      areas: moveItem(this.itemContext(pageIndex, page), item, rect),
+      areas: isDrawn(kind)
+        ? moveDrawing(this.itemContext(pageIndex, page), { ...item, kind }, rect)
+        : moveItem(this.itemContext(pageIndex, page), item, rect),
+    }));
+  }
+
+  /**
+   * Moves the ends of a line or an arrow the editor added. `ends` is x and y
+   * of where it is to start, then of where it is to end or point, in PDF
+   * points from the top-left corner of the page as shown. `revision` must
+   * match the snapshot the item came from.
+   */
+  async moveItemEnds(pageIndex: number, itemId: number, revision: number, ends: readonly number[]): Promise<void> {
+    const page = this.loadPage(pageIndex);
+    const item = page.revision === revision ? this.itemsOn(pageIndex, page)[itemId] : undefined;
+    if (!item) throw new StalePageError();
+    const { kind } = item;
+    if (!hasEnds(kind) || !item.drawn) throw new Error('Only a line or an arrow has ends to move');
+    // Worked out first: ends too close together are turned away with the document untouched.
+    drawingPath(kind, ends, item.drawn.width);
+    await this.change(pageIndex, ITEM_CHECK_MARGIN, async () => ({
+      value: undefined,
+      areas: moveEnds(this.itemContext(pageIndex, page), { ...item, kind }, ends),
     }));
   }
 

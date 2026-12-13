@@ -10,6 +10,7 @@ import { IMAGE_FILE_TYPES, isImageFile, prepareImage, type IncomingImage, type P
 import type { LineEdit, LineStyle } from './lineStyle.ts';
 import { describeError, IMAGE_NEEDS_DOCUMENT, IMAGE_UNREADABLE, type Notice } from './messages.ts';
 import { PdfClient } from './pdf/client.ts';
+import { DEFAULT_STROKE_WIDTH } from './pdf/drawing.ts';
 import type { HistoryState, PageSize, TextStyle } from './pdf/protocol.ts';
 import { DEFAULT_HIGHLIGHT_COLOR } from './shapeTools.ts';
 import { toPreparedImage, type Signature } from './signatureImage.ts';
@@ -146,6 +147,8 @@ export default function App() {
   const [tool, setTool] = useState<Tool>('edit-text');
   const [textStyle, setTextStyle] = useState<TextStyle>(DEFAULT_TEXT_STYLE);
   const [highlightColor, setHighlightColor] = useState(DEFAULT_HIGHLIGHT_COLOR);
+  // How thick the pen is that draws freehand, and the lines, arrows, boxes and circles, in PDF points.
+  const [strokeWidth, setStrokeWidth] = useState(DEFAULT_STROKE_WIDTH);
   // The line being edited on whichever page it is, with the look chosen for it in the toolbar.
   const [lineEdit, setLineEdit] = useState<LineEdit | null>(null);
 
@@ -431,12 +434,14 @@ export default function App() {
             tool={tool}
             textStyle={textStyle}
             highlightColor={highlightColor}
+            strokeWidth={strokeWidth}
             line={lineEdit}
             onTool={setTool}
             onAddImage={chooseImage}
             onSign={() => setSigning(true)}
             onTextStyle={(change) => setTextStyle((current) => ({ ...current, ...change }))}
             onHighlightColor={setHighlightColor}
+            onStrokeWidth={setStrokeWidth}
             onLineStyle={changeLineStyle}
             onUndo={() => void stepHistory('undo')}
             onRedo={() => void stepHistory('redo')}
@@ -459,8 +464,9 @@ export default function App() {
                 changedByLatestStep={step.pageIndex === pageIndex}
                 tool={tool}
                 textStyle={textStyle}
-                // Ticks and crosses are in the colour chosen for new text. The highlighter has its own.
+                // Ticks, crosses and what is drawn are in the colour chosen for new text. The highlighter has its own.
                 shapeColor={tool === 'highlight' ? highlightColor : textStyle.color}
+                strokeWidth={strokeWidth}
                 lineEdit={lineEdit}
                 onLineEdit={setLineEdit}
                 onLineEditEnd={endLineEdit}
