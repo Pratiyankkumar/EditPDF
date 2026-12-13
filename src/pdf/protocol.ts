@@ -68,6 +68,24 @@ export interface TextStyle {
   color: string;
 }
 
+/**
+ * A change to how a line of text already on a page looks, made when it is
+ * edited. Whatever is left out stays as it is.
+ */
+export interface TextRestyle {
+  /** One of the editor's fonts to set the line in, in place of the font it has. */
+  font?: {
+    /** The id of a font family in the catalogue. */
+    fontId: string;
+    bold: boolean;
+    italic: boolean;
+  };
+  /** Size in PDF points. */
+  size?: number;
+  /** Written as #rrggbb. */
+  color?: string;
+}
+
 /** Everything needed to show one page. */
 export interface PageSnapshot {
   pageIndex: number;
@@ -86,7 +104,8 @@ export interface PageSnapshot {
 }
 
 export interface EditSummary {
-  font: 'original' | 'substitute';
+  /** The font the line had, the closest match because that one lacked a letter, or one the user chose for it. */
+  font: 'original' | 'substitute' | 'chosen';
   missingCharacters: string[];
   substituteName?: string;
 }
@@ -108,6 +127,8 @@ export type WorkerRequest =
       runId: number;
       revision: number;
       text: string;
+      /** Another font, size or colour for the line, when it is to have one. */
+      restyle?: TextRestyle;
       zoom: number;
       pixelRatio: number;
     }

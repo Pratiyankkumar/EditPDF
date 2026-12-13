@@ -9,6 +9,7 @@ import {
   SignatureIcon,
 } from '@phosphor-icons/react';
 import { HOME_URL } from '../links.ts';
+import type { LineEdit, LineStyle } from '../lineStyle.ts';
 import type { HistoryState, TextStyle } from '../pdf/protocol.ts';
 import type { Tool } from '../textTools.ts';
 import { Logo } from './Logo.tsx';
@@ -32,6 +33,8 @@ interface Props {
   textStyle: TextStyle;
   /** The colour of the highlighter, written as #rrggbb. */
   highlightColor: string;
+  /** The line being edited, if one is, with the look chosen for it. */
+  line: LineEdit | null;
   onTool(tool: Tool): void;
   /** Called to choose an image file to put on a page. */
   onAddImage(): void;
@@ -39,6 +42,8 @@ interface Props {
   onSign(): void;
   onTextStyle(change: Partial<TextStyle>): void;
   onHighlightColor(color: string): void;
+  /** Changes some parts of how the line being edited is to look. */
+  onLineStyle(change: Partial<LineStyle>): void;
   onUndo(): void;
   onRedo(): void;
   onZoom(zoom: number): void;
@@ -60,6 +65,8 @@ const HINTS: Record<Tool, string> = {
   tick: 'Click where you want a tick.',
   cross: 'Click where you want a cross.',
 };
+/** Said in their place while a line is being edited. */
+const EDITING_HINT = 'Type your change, or pick a font, size or colour for this line. Press Enter to keep it.';
 
 /**
  * The bar above an open document, in two rows. The first is about the
@@ -78,11 +85,13 @@ export function Toolbar({
   tool,
   textStyle,
   highlightColor,
+  line,
   onTool,
   onAddImage,
   onSign,
   onTextStyle,
   onHighlightColor,
+  onLineStyle,
   onUndo,
   onRedo,
   onZoom,
@@ -94,6 +103,7 @@ export function Toolbar({
   const downloaded = !unsaved && history.canUndo;
   const openLabel = opening ? 'Opening…' : 'Open another';
   const downloadLabel = saving ? 'Preparing…' : 'Download PDF';
+  const hint = line ? EDITING_HINT : HINTS[tool];
 
   return (
     <header className="toolbar">
@@ -213,14 +223,16 @@ export function Toolbar({
           style={textStyle}
           tool={tool}
           highlightColor={highlightColor}
+          line={line}
           onStyle={onTextStyle}
           onHighlightColor={onHighlightColor}
+          onLineStyle={onLineStyle}
         />
 
         {/* Cut short when the bar has little room left, so the whole of it is also there on hover. */}
-        <p className="toolbar-hint" title={HINTS[tool]}>
+        <p className="toolbar-hint" title={hint}>
           <CursorClickIcon size={16} aria-hidden="true" />
-          <span>{HINTS[tool]}</span>
+          <span>{hint}</span>
         </p>
       </div>
     </header>

@@ -11,10 +11,12 @@ import {
 } from 'react';
 import { DotsSixVerticalIcon, TrashIcon } from '@phosphor-icons/react';
 import type { IncomingImage } from '../imageFiles.ts';
+import { closestFontId, lineStyleOf, restyleBetween, type LineEdit, type LineStyle } from '../lineStyle.ts';
 import {
   describeAddError,
   describeAddItemError,
   describeEdit,
+  describeEditError,
   describeError,
   describeItemError,
   describeMoveError,
@@ -69,6 +71,12 @@ interface Props {
   textStyle: TextStyle;
   /** The colour of a highlight, a tick or a cross put on the page, written as #rrggbb. */
   shapeColor: string;
+  /** The line being edited, on this page or another, with the look chosen for it in the toolbar. */
+  lineEdit: LineEdit | null;
+  /** Called when a line of this page starts being edited. */
+  onLineEdit(edit: LineEdit): void;
+  /** Called when the edit with this id is over, kept or not. */
+  onLineEditEnd(id: number): void;
   /** An image to put on this page, or null when there is none on its way. */
   incoming: IncomingImage | null;
   /** Called once the page has taken charge of the incoming image. */
@@ -80,8 +88,12 @@ interface Props {
 }
 
 interface Editing {
+  /** Tells this edit from any other. The look chosen for it is held under the same number. */
+  id: number;
   run: RunView;
   background: string;
+  /** How the line looked when the edit began. */
+  original: LineStyle;
 }
 
 /** New text on its way onto the page. Positions are in PDF points from the page's top-left corner. */
@@ -176,6 +188,7 @@ const sameBox = (a: Box, b: Box) =>
   Math.abs(a.width - b.width) < 0.5 &&
   Math.abs(a.height - b.height) < 0.5;
 
+let nextEditingId = 1;
 let nextNewTextId = 1;
 let nextNewShapeId = 1;
 // Said once in a tab, the first time something is covered.
@@ -283,6 +296,9 @@ export function PageView({
   tool,
   textStyle,
   shapeColor,
+  lineEdit,
+  onLineEdit,
+  onLineEditEnd,
   incoming,
   onIncomingTaken,
   onNotice,
@@ -418,21 +434,35 @@ export function PageView({
   const startEditing = (run: RunView) => {
     if (busy) return;
     onNotice(null);
+    const id = nextEditingId++;
+    const original = lineStyleOf(run, snapshotZoom);
     // The line's position belongs to the snapshot, so the page width must be the snapshot's too.
-    setEditing({ run, background: sampleBackground(canvas.current, run, size.width * snapshotZoom) });
+    setEditing({ id, run, background: sampleBackground(canvas.current, run, size.width * snapshotZoom), original });
+    // The toolbar shows how the line looks from here on, and is where that is changed.
+    onLineEdit({ id, original, style: original, closestFontId: closestFontId(run) });
   };
 
+  // The look the toolbar holds for the line being edited here. Until it arrives, the line looks as it did.
+  const editingId = editing?.id ?? null;
+  const editingStyle = editing ? (lineEdit?.id === editing.id ? lineEdit.style : editing.original) : null;
+  // However the edit ends, the toolbar is told, so that it goes back to what it showed before.
+  useEffect(() => {
+    if (editingId === null) return;
+    return () => onLineEditEnd(editingId);
+  }, [editingId, onLineEditEnd]);
+
   const commit = async (text: string) => {
-    if (!snapshot || !editing) return;
+    if (!snapshot || !editing || !editingStyle) return;
+    const restyle = restyleBetween(editing.original, editingStyle);
     setBusy(true);
     try {
-      const result = await client.edit(pageIndex, editing.run.id, snapshot.revision, text, zoom, pixelRatio);
+      const result = await client.edit(pageIndex, editing.run.id, snapshot.revision, text, restyle, zoom, pixelRatio);
       show(result.snapshot, zoom);
       setEditing(null);
       onEdited(result.history);
       onNotice(describeEdit(result.summary));
     } catch (error) {
-      onNotice({ kind: 'error', text: describeError(error) });
+      onNotice({ kind: 'error', text: describeEditError(error, restyle?.font !== undefined) });
       // Unsupported characters leave the page untouched, so the field stays open
       // for the user to fix the text. After any other failure what is on screen
       // can no longer be trusted, so every page is read again.
@@ -948,6 +978,8 @@ export function PageView({
               key={`${snapshot.revision}-${editing.run.id}`}
               run={editing.run}
               background={editing.background}
+              original={editing.original}
+              style={editingStyle ?? editing.original}
               busy={busy}
               onCommit={commit}
               onCancel={() => {

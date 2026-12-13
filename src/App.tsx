@@ -7,6 +7,7 @@ import { SignatureDialog } from './components/SignatureDialog.tsx';
 import { Tips } from './components/Tips.tsx';
 import { Toolbar } from './components/Toolbar.tsx';
 import { IMAGE_FILE_TYPES, isImageFile, prepareImage, type IncomingImage, type PreparedImage } from './imageFiles.ts';
+import type { LineEdit, LineStyle } from './lineStyle.ts';
 import { describeError, IMAGE_NEEDS_DOCUMENT, IMAGE_UNREADABLE, type Notice } from './messages.ts';
 import { PdfClient } from './pdf/client.ts';
 import type { HistoryState, PageSize, TextStyle } from './pdf/protocol.ts';
@@ -145,6 +146,8 @@ export default function App() {
   const [tool, setTool] = useState<Tool>('edit-text');
   const [textStyle, setTextStyle] = useState<TextStyle>(DEFAULT_TEXT_STYLE);
   const [highlightColor, setHighlightColor] = useState(DEFAULT_HIGHLIGHT_COLOR);
+  // The line being edited on whichever page it is, with the look chosen for it in the toolbar.
+  const [lineEdit, setLineEdit] = useState<LineEdit | null>(null);
 
   const open = useCallback(
     async (name: string, readBytes: () => Promise<ArrayBuffer>) => {
@@ -242,6 +245,14 @@ export default function App() {
   };
 
   const clearIncoming = useCallback(() => setIncoming(null), []);
+
+  // An edit that ends after another has begun must not take the other's look away with it.
+  const endLineEdit = useCallback((id: number) => setLineEdit((current) => (current?.id === id ? null : current)), []);
+  const changeLineStyle = useCallback(
+    (change: Partial<LineStyle>) =>
+      setLineEdit((current) => current && { ...current, style: { ...current.style, ...change } }),
+    [],
+  );
 
   // The drop handler below is set up once, and reaches the latest version of this through a ref.
   const addDroppedImage = useRef(addImageFile);
@@ -420,11 +431,13 @@ export default function App() {
             tool={tool}
             textStyle={textStyle}
             highlightColor={highlightColor}
+            line={lineEdit}
             onTool={setTool}
             onAddImage={chooseImage}
             onSign={() => setSigning(true)}
             onTextStyle={(change) => setTextStyle((current) => ({ ...current, ...change }))}
             onHighlightColor={setHighlightColor}
+            onLineStyle={changeLineStyle}
             onUndo={() => void stepHistory('undo')}
             onRedo={() => void stepHistory('redo')}
             onZoom={setZoom}
@@ -448,6 +461,9 @@ export default function App() {
                 textStyle={textStyle}
                 // Ticks and crosses are in the colour chosen for new text. The highlighter has its own.
                 shapeColor={tool === 'highlight' ? highlightColor : textStyle.color}
+                lineEdit={lineEdit}
+                onLineEdit={setLineEdit}
+                onLineEditEnd={endLineEdit}
                 incoming={incoming?.pageIndex === pageIndex ? incoming : null}
                 onIncomingTaken={clearIncoming}
                 onNotice={setNotice}

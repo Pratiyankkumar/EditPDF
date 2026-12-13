@@ -1,4 +1,12 @@
-import { ADDED_TEXT_MARK, type CoverageMap, type Glyph, type Run, type Segment, type TextObjectInfo } from './analysis.ts';
+import {
+  ADDED_TEXT_MARK,
+  emSize,
+  type CoverageMap,
+  type Glyph,
+  type Run,
+  type Segment,
+  type TextObjectInfo,
+} from './analysis.ts';
 import {
   addMark,
   glyphAdvance,
@@ -11,15 +19,31 @@ import {
   type Engine,
   type Matrix,
 } from './engine.ts';
+import type { CatalogueFace } from './catalogue.ts';
 import { chooseSubstitute, type EmbeddedFonts, type LoadedFont } from './fonts.ts';
 
 const MIN_SPACE_EM = 0.15;
 const MAX_SPACE_EM = 0.6;
 const DEFAULT_SPACE_EM = 0.3;
 
+/**
+ * A change to how a line looks, made along with its text. Whatever is left
+ * out stays as it is.
+ */
+export interface Restyle {
+  /** One of the editor's own fonts to set the line in, in place of the font it has. */
+  face?: CatalogueFace;
+  /** How tall the text is to be on the page, in points. */
+  size?: number;
+  color?: { red: number; green: number; blue: number };
+}
+
 export interface EditOutcome {
-  /** Which font the edited text is now drawn in. */
-  font: 'original' | 'substitute';
+  /**
+   * Which font the edited text is now drawn in: the one it had, the closest
+   * match because that one lacked a letter, or one the user chose for it.
+   */
+  font: 'original' | 'substitute' | 'chosen';
   /** Characters the original font could not draw. */
   missingCharacters: string[];
   substituteName?: string;
@@ -115,13 +139,16 @@ function measureSpaceWidth(engine: Engine, object: TextObjectInfo, glyphs: Glyph
   return fontSpace >= MIN_SPACE_EM * em && fontSpace <= MAX_SPACE_EM * em ? fontSpace : DEFAULT_SPACE_EM * em;
 }
 
-/** Draws new text one word at a time, leaving measured gaps where the spaces go. */
-function placeWordByWord(context: EditContext, run: Run, text: string): number[] {
+/**
+ * Draws new text one word at a time, leaving measured gaps where the spaces
+ * go. `like` is the run's first object as the new text is to look, which may
+ * be at another size than the words the gaps are measured from.
+ */
+function placeWordByWord(context: EditContext, run: Run, like: TextObjectInfo, text: string): number[] {
   const { engine } = context;
-  const like = run.segments[0].object;
   const spaceWidth = measureSpaceWidth(
     engine,
-    like,
+    run.segments[0].object,
     run.segments.flatMap((segment) => segment.glyphs),
   );
   const created: number[] = [];
@@ -190,10 +217,16 @@ function keepAnchor(engine: Engine, run: Run, objects: number[]): void {
 
 /**
  * Replaces the text of a run, choosing the least invasive method that still
- * draws every character correctly. Throws before changing anything if the new
- * text cannot be drawn.
+ * draws every character correctly, and gives it another font, size or
+ * colour if `restyle` asks for one. Throws before changing anything if the
+ * new text cannot be drawn.
  */
-export async function applyRunEdit(context: EditContext, run: Run, rawText: string): Promise<AppliedEdit> {
+export async function applyRunEdit(
+  context: EditContext,
+  run: Run,
+  rawText: string,
+  restyle: Restyle = {},
+): Promise<AppliedEdit> {
   const { engine, page, coverage, fonts } = context;
   if (!run.editable) throw new Error('This text cannot be edited');
 
@@ -212,7 +245,18 @@ export async function applyRunEdit(context: EditContext, run: Run, rawText: stri
     const whole = await fonts.coverageOf(first.font);
     if (whole) drawable = (char) => used.has(char) || whole(char);
   }
-  const missingCharacters = needed.filter((char) => !drawable(char));
+  let missingCharacters = needed.filter((char) => !drawable(char));
+
+  // A font chosen for the line draws all of it, so what the line's own font lacks no longer matters.
+  let chosen: LoadedFont | undefined;
+  if (restyle.face) {
+    chosen = await fonts.load(restyle.face);
+    const loaded = chosen;
+    const unsupported = needed.filter((char) => !loaded.canDraw(char));
+    if (unsupported.length > 0) throw new UnsupportedCharactersError(unsupported);
+    missingCharacters = [];
+    drawable = (char) => loaded.canDraw(char);
+  }
 
   let substitute: LoadedFont | undefined;
   let substituteName: string | undefined;
@@ -228,10 +272,21 @@ export async function applyRunEdit(context: EditContext, run: Run, rawText: stri
   // Everything below is synchronous, so the page is never left half-edited by a failed font load.
   const spacesAreDrawable = !text.includes(' ') || drawable(' ');
   const outcome: EditOutcome = {
-    font: substitute ? 'substitute' : 'original',
+    font: chosen ? 'chosen' : substitute ? 'substitute' : 'original',
     missingCharacters,
     substituteName,
   };
+
+  // The run's first object as the line is to look. Its size is changed by scaling its matrix, which
+  // works whatever the font, and keeps the baseline where it is.
+  const scale = restyle.size === undefined ? 1 : restyle.size / emSize(first);
+  const [a, b, c, d] = first.matrix.map((value) => value * scale);
+  const like: TextObjectInfo = {
+    ...first,
+    matrix: [a, b, c, d, first.matrix[4], first.matrix[5]],
+    color: restyle.color ? { ...restyle.color, alpha: 255 } : first.color,
+  };
+  const newFont = chosen ?? substitute;
 
   const area: Bounds = { left: run.left, bottom: run.bottom, right: run.right, top: run.top };
   const include = (objects: number[]) => {
@@ -258,13 +313,18 @@ export async function applyRunEdit(context: EditContext, run: Run, rawText: stri
 
   // Simplest case: the run is made of whole objects and the original font can draw
   // the new text. Rewriting the first object keeps its spacing settings intact.
-  if (text !== '' && !substitute && untouched.length === 0 && spacesAreDrawable) {
+  if (text !== '' && !newFont && untouched.length === 0 && spacesAreDrawable) {
     if (!setObjectText(engine, first.handle, text)) throw new Error('The new text was rejected');
     // The object may have begun with spaces, so its own origin can sit left of the
     // first visible letter. Pin the new text to where the visible text started.
-    const [a, b, c, d] = first.matrix;
     if (!writeMatrix(engine, first.handle, [a, b, c, d, run.originX, run.originY])) {
       throw new Error('The new text could not be positioned');
+    }
+    if (restyle.color && like.color) {
+      const { red, green, blue, alpha } = like.color;
+      if (!engine.FPDFPageObj_SetFillColor(first.handle, red, green, blue, alpha)) {
+        throw new Error('The new text could not be coloured');
+      }
     }
     keepAnchor(engine, run, [first.handle]);
     include([first.handle]);
@@ -274,12 +334,12 @@ export async function applyRunEdit(context: EditContext, run: Run, rawText: stri
 
   const created: number[] = [];
   if (text !== '') {
-    if (substitute) {
-      created.push(createTextObject(context, first, substitute.font, text, run.originX, run.originY));
+    if (newFont) {
+      created.push(createTextObject(context, like, newFont.font, text, run.originX, run.originY));
     } else if (spacesAreDrawable) {
-      created.push(createTextObject(context, first, first.font, text, run.originX, run.originY));
+      created.push(createTextObject(context, like, first.font, text, run.originX, run.originY));
     } else {
-      created.push(...placeWordByWord(context, run, text));
+      created.push(...placeWordByWord(context, run, like, text));
     }
     keepAnchor(engine, run, created);
   }

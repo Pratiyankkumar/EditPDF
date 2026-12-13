@@ -1,6 +1,7 @@
 import type {
   FailureCode,
   ImagePayload,
+  TextRestyle,
   TextStyle,
   WorkerFailure,
   WorkerRequest,
@@ -75,8 +76,17 @@ export class PdfClient {
     return this.send<'page'>({ type: 'page', pageIndex, zoom, pixelRatio });
   }
 
-  edit(pageIndex: number, runId: number, revision: number, text: string, zoom: number, pixelRatio: number) {
-    return this.send<'edit'>({ type: 'edit', pageIndex, runId, revision, text, zoom, pixelRatio });
+  /** Replaces the text of a line, and gives it another font, size or colour if `restyle` asks for one. */
+  edit(
+    pageIndex: number,
+    runId: number,
+    revision: number,
+    text: string,
+    restyle: TextRestyle | undefined,
+    zoom: number,
+    pixelRatio: number,
+  ) {
+    return this.send<'edit'>({ type: 'edit', pageIndex, runId, revision, text, restyle, zoom, pixelRatio });
   }
 
   /** Adds a line of new text. `x` and `y` say where its baseline starts, in PDF points from the page's top-left corner. */
