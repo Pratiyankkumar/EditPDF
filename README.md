@@ -1,6 +1,6 @@
 # EditPDF
 
-A free PDF editor that runs in your browser. Change the text already on the page, add your own text and images, sign it, and move things around. Your file is never uploaded.
+A free PDF editor that runs in your browser. Change the text already on the page, add your own text and images, sign it, highlight it, cover things up, and move things around. Your file is never uploaded.
 
 **[Open the editor at editpdf.website](https://editpdf.website/editor/)**
 
@@ -16,6 +16,9 @@ There is no account, no watermark and nothing to install.
 - **Moves text.** Drag a line to another place on its page.
 - **Adds images.** Drop a photo, a logo or a scan of your signature onto a page, or pick one with the Add image button. Drag it into place, and drag a corner to resize it. PNG, JPEG, WebP and GIF files work, and see-through parts stay see-through.
 - **Signs.** Press Sign and draw your signature with a mouse, a finger or a pen, or type your name and have it written out by hand. It goes onto the page with nothing behind it, so the page shows through, and you can move and resize it like an image.
+- **Covers things up.** Pick Whiteout and drag over a part of the page to hide it under a patch the colour of the paper. Then type over it with Add text if you like.
+- **Highlights.** Pick the highlighter and drag across a line, in yellow, green, pink or blue. The text shows through, as under a real highlighter.
+- **Ticks and crosses.** Click where you want one, for filling in a checkbox or marking a list. They take the colour you choose.
 - **Undoes anything.** Step back one change at a time, or redo it.
 
 ## Your file stays with you
@@ -34,7 +37,9 @@ Saving a change means rewriting the whole page, and on some PDFs that can alter 
 2. Click a line and type. Press Enter to keep the change, or Esc to cancel it.
 3. To add an image, drop the file where you want it on a page. Click it to choose it, then drag it, or drag a corner.
 4. To sign, press Sign, draw or type your signature, and press Add to page. Then drag it to where it belongs.
-5. Press download to save the edited PDF.
+5. To hide something, pick Whiteout and drag over it. To highlight, pick the highlighter and drag across the words. To put down a tick or a cross, pick it and click the page. Esc puts the tool away.
+6. Anything you added can be changed later: with Edit text on, click it, then drag it, drag a corner, or remove it.
+7. Press download to save the edited PDF.
 
 ## What it cannot do yet
 
@@ -44,6 +49,8 @@ Saving a change means rewriting the whole page, and on some PDFs that can alter 
 - New text in scripts that join or reorder their letters, such as Hindi or Arabic, is turned away.
 - Some lines are stored in the file together with other text, and cannot be moved on their own. They can still be edited.
 - On a few pages a change cannot be saved safely. The editor locks the text of that page instead of risking damage.
+- **Whiteout hides, it does not delete.** The text under a patch is still in the file, where it can be searched for, copied, or uncovered by anyone who removes the patch. Do not use it to hide private details such as an account number.
+- A highlight is a box you draw, not tied to the words under it. It does not move when you move or edit the line.
 - An image you add stays on the page it was put on, keeps its proportions, and cannot be turned or cropped.
 - Images that came with the PDF cannot be moved or removed, only the ones added here.
 - A signature added here is a picture of your signature. It is not a digital signature backed by a certificate, which some organisations ask for.
@@ -54,8 +61,8 @@ Saving a change means rewriting the whole page, and on some PDFs that can alter 
 
 Roughly in this order, with no dates:
 
-1. Drawing, highlighting, shapes and whiteout
-2. Page tools
+1. Freehand drawing and shapes: lines, arrows, boxes and circles
+2. Page tools: delete, turn, reorder and merge pages
 
 ## Found a problem?
 

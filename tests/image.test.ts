@@ -83,14 +83,14 @@ describe('adding a picture', () => {
     const original = invoice.save();
     const before = invoice.snapshot(0, 1, 1);
     const text = runsOf(invoice).runs.map((run) => run.text);
-    expect(before.images).toEqual([]);
+    expect(before.items).toEqual([]);
 
     const rect = { x: 100, y: 420, width: 160, height: 120 };
     await invoice.addImage(0, jpeg(), rect);
 
     const after = invoice.snapshot(0, 1, 1);
-    expect(after.images).toHaveLength(1);
-    expectRect(after.images[0], rect);
+    expect(after.items).toHaveLength(1);
+    expectRect(after.items[0], rect);
     // The page looks different under the picture, and nowhere else.
     expect(colourAt(after, 180, 480)).not.toEqual(colourAt(before, 180, 480));
     expect(colourAt(after, 90, 480)).toEqual(colourAt(before, 90, 480));
@@ -105,9 +105,9 @@ describe('adding a picture', () => {
 
     const again = await reopen(invoice);
     const reread = again.snapshot(0, 2, 1);
-    expect(reread.images).toHaveLength(1);
+    expect(reread.items).toHaveLength(1);
     // Positions come back in CSS pixels, so at twice the size every number doubles.
-    expectRect(reread.images[0], { x: 200, y: 840, width: 320, height: 240 });
+    expectRect(reread.items[0], { x: 200, y: 840, width: 320, height: 240 });
     again.close();
     invoice.close();
   });
@@ -118,7 +118,7 @@ describe('adding a picture', () => {
     await invoice.addImage(0, flat(40, 40, [255, 0, 0, 128]), { x: 300, y: 420, width: 80, height: 80 });
 
     const shot = (await reopen(invoice)).snapshot(0, 1, 1);
-    expect(shot.images).toHaveLength(2);
+    expect(shot.items).toHaveLength(2);
     expect(colourAt(shot, 140, 460)).toEqual([20, 120, 220]);
     // Red at half strength over the white of the page.
     const [red, green, blue] = colourAt(shot, 340, 460);
@@ -141,7 +141,7 @@ describe('adding a picture', () => {
     });
 
     const shot = invoice.snapshot(0, 1, 1);
-    const picture = shot.images[0];
+    const picture = shot.items[0];
     const caption = shot.runs.find((run) => run.text === 'On top');
     expect(caption!.order).toBeGreaterThan(picture.order);
     for (const run of shot.runs) {
@@ -162,7 +162,7 @@ describe('adding a picture', () => {
 
       const session = DocumentSession.open(engine, turned, loadFont);
       const check = (shot: PageSnapshot, rect: { x: number; y: number; width: number; height: number }) => {
-        expectRect(shot.images[0], rect);
+        expectRect(shot.items[0], rect);
         // The middle of each quarter of the picture, as the reader sees it.
         const at = (acrossShare: number, downShare: number) =>
           colourAt(shot, rect.x + rect.width * acrossShare, rect.y + rect.height * downShare);
@@ -177,7 +177,7 @@ describe('adding a picture', () => {
       check(session.snapshot(0, 1, 1), placed);
 
       const moved = { x: 200, y: 120, width: 180, height: 120 };
-      await session.moveImage(0, 0, session.snapshot(0, 1, 1).revision, moved);
+      await session.moveItem(0, 0, session.snapshot(0, 1, 1).revision, moved);
       const reread = await reopen(session);
       check(reread.snapshot(0, 1, 1), moved);
       reread.close();
@@ -206,7 +206,7 @@ describe('adding a picture', () => {
 
     expect(invoice.save()).toBe(original);
     expect(invoice.history.canUndo).toBe(false);
-    expect(invoice.snapshot(0, 1, 1).images).toEqual([]);
+    expect(invoice.snapshot(0, 1, 1).items).toEqual([]);
     invoice.close();
   });
 
@@ -231,14 +231,14 @@ describe('moving and resizing a picture', () => {
 
     const placed = invoice.snapshot(0, 1, 1);
     const target = { x: 300, y: 430, width: 240, height: 160 };
-    await invoice.moveImage(0, 0, placed.revision, target);
+    await invoice.moveItem(0, 0, placed.revision, target);
 
     const moved = invoice.snapshot(0, 1, 1);
     expect(moved.revision).not.toBe(placed.revision);
-    expect(moved.images).toHaveLength(2);
-    expectRect(moved.images[0], target);
+    expect(moved.items).toHaveLength(2);
+    expectRect(moved.items[0], target);
     // The other picture has not stirred.
-    expectRect(moved.images[1], { x: 400, y: 600, width: 50, height: 50 });
+    expectRect(moved.items[1], { x: 400, y: 600, width: 50, height: 50 });
     expect(colourAt(moved, 360, 470)).toEqual(RED.slice(0, 3));
     expect(colourAt(moved, 480, 550)).toEqual(BLACK.slice(0, 3));
     expect(colourAt(moved, 130, 440)).toEqual(colourAt(before, 130, 440));
@@ -247,7 +247,7 @@ describe('moving and resizing a picture', () => {
     // One step of undo puts it back where it was.
     expect(invoice.undo()).toBe(0);
     const undone = invoice.snapshot(0, 1, 1);
-    expectRect(undone.images[0], { x: 100, y: 420, width: 120, height: 80 });
+    expectRect(undone.items[0], { x: 100, y: 420, width: 120, height: 80 });
     expect(difference(undone, placed)).toBe(0);
     invoice.close();
   });
@@ -258,17 +258,17 @@ describe('moving and resizing a picture', () => {
     const { revision } = invoice.snapshot(0, 1, 1);
     const target = { x: 20, y: 20, width: 80, height: 60 };
 
-    await expect(invoice.moveImage(0, 0, revision - 1, target)).rejects.toBeInstanceOf(StalePageError);
-    await expect(invoice.moveImage(0, 1, revision, target)).rejects.toBeInstanceOf(StalePageError);
-    await expect(invoice.removeImage(0, 0, revision - 1)).rejects.toBeInstanceOf(StalePageError);
-    await expect(invoice.removeImage(0, 3, revision)).rejects.toBeInstanceOf(StalePageError);
-    await expect(invoice.moveImage(0, 0, revision, { ...target, x: -40 })).rejects.toThrow(/stay on its page/);
+    await expect(invoice.moveItem(0, 0, revision - 1, target)).rejects.toBeInstanceOf(StalePageError);
+    await expect(invoice.moveItem(0, 1, revision, target)).rejects.toBeInstanceOf(StalePageError);
+    await expect(invoice.removeItem(0, 0, revision - 1)).rejects.toBeInstanceOf(StalePageError);
+    await expect(invoice.removeItem(0, 3, revision)).rejects.toBeInstanceOf(StalePageError);
+    await expect(invoice.moveItem(0, 0, revision, { ...target, x: -40 })).rejects.toThrow(/stay on its page/);
 
     // The picture is where it was put, and still answers to the latest page.
     const now = invoice.snapshot(0, 1, 1);
-    expectRect(now.images[0], { x: 100, y: 420, width: 160, height: 120 });
-    await invoice.moveImage(0, 0, now.revision, target);
-    expectRect(invoice.snapshot(0, 1, 1).images[0], target);
+    expectRect(now.items[0], { x: 100, y: 420, width: 160, height: 120 });
+    await invoice.moveItem(0, 0, now.revision, target);
+    expectRect(invoice.snapshot(0, 1, 1).items[0], target);
     invoice.close();
   });
 });
@@ -295,11 +295,11 @@ describe('removing a picture', () => {
     const withBoth = invoice.save();
     expect(withBoth.length - original.length).toBeGreaterThan(250_000);
 
-    await invoice.removeImage(0, 1, invoice.snapshot(0, 1, 1).revision);
-    await invoice.removeImage(0, 0, invoice.snapshot(0, 1, 1).revision);
+    await invoice.removeItem(0, 1, invoice.snapshot(0, 1, 1).revision);
+    await invoice.removeItem(0, 0, invoice.snapshot(0, 1, 1).revision);
 
     const after = invoice.snapshot(0, 1, 1);
-    expect(after.images).toEqual([]);
+    expect(after.items).toEqual([]);
     expect(difference(after, before)).toBe(0);
     // Nothing of either picture is left for anyone to dig out of the download.
     const saved = invoice.save();
@@ -311,17 +311,17 @@ describe('removing a picture', () => {
 
     // Undo brings the photo back, and redo takes it away again.
     expect(invoice.undo()).toBe(0);
-    expect(invoice.snapshot(0, 1, 1).images).toHaveLength(1);
+    expect(invoice.snapshot(0, 1, 1).items).toHaveLength(1);
     expect(Buffer.from(invoice.save()).includes(PHOTO_DATA)).toBe(true);
     expect(invoice.redo()).toBe(0);
-    expect(invoice.snapshot(0, 1, 1).images).toEqual([]);
+    expect(invoice.snapshot(0, 1, 1).items).toEqual([]);
     expect(Buffer.from(invoice.save()).includes(PHOTO_DATA)).toBe(false);
 
     // The document carries on working after its leftovers were shed.
     await invoice.addImage(0, flat(10, 10, GREEN), { x: 100, y: 420, width: 50, height: 50 });
-    expect(invoice.snapshot(0, 1, 1).images).toHaveLength(1);
+    expect(invoice.snapshot(0, 1, 1).items).toHaveLength(1);
     const reread = await reopen(invoice);
-    expect(reread.snapshot(0, 1, 1).images).toHaveLength(1);
+    expect(reread.snapshot(0, 1, 1).items).toHaveLength(1);
     reread.close();
     invoice.close();
   });
@@ -333,8 +333,8 @@ describe('removing a picture', () => {
     const later = await reopen(first);
     first.close();
 
-    await later.removeImage(0, 0, later.snapshot(0, 1, 1).revision);
-    expect(later.snapshot(0, 1, 1).images).toEqual([]);
+    await later.removeItem(0, 0, later.snapshot(0, 1, 1).revision);
+    expect(later.snapshot(0, 1, 1).items).toEqual([]);
     expect(Buffer.from(later.save()).includes(PHOTO_DATA)).toBe(false);
     expect(Math.abs(later.save().length - original.length)).toBeLessThan(2000);
     later.close();

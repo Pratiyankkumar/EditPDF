@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { clearOf, moveWithin, placeOnPage, resizeFromCorner } from '../src/components/imageGeometry.ts';
+import {
+  boxBetween,
+  clearOf,
+  moveWithin,
+  placeOnPage,
+  resizeFreely,
+  resizeFromCorner,
+} from '../src/components/boxGeometry.ts';
 
 const PAGE = { width: 600, height: 800 };
 const BOX = { x: 100, y: 200, width: 200, height: 100 };
@@ -82,5 +89,45 @@ describe('keeping a new image off one already there', () => {
   it('stops at the corner of the page', () => {
     const corner = { x: 480, y: 740, width: 120, height: 60 };
     expect(clearOf(corner, [corner], PAGE)).toEqual(corner);
+  });
+});
+
+describe('resizing a box to any proportions', () => {
+  it('moves the dragged corner and keeps the opposite one where it is', () => {
+    expect(resizeFreely(BOX, 'se', 50, -20, PAGE, 4)).toEqual({ x: 100, y: 200, width: 250, height: 80 });
+    expect(resizeFreely(BOX, 'nw', -50, 20, PAGE, 4)).toEqual({ x: 50, y: 220, width: 250, height: 80 });
+    expect(resizeFreely(BOX, 'ne', 10, -10, PAGE, 4)).toEqual({ x: 100, y: 190, width: 210, height: 110 });
+    expect(resizeFreely(BOX, 'sw', 10, 10, PAGE, 4)).toEqual({ x: 110, y: 200, width: 190, height: 110 });
+  });
+
+  it('stops at the least size and at the edges of the page', () => {
+    // Dragged right through the opposite corner, it does not turn inside out.
+    expect(resizeFreely(BOX, 'se', -900, -900, PAGE, 4)).toEqual({ x: 100, y: 200, width: 4, height: 4 });
+    expect(resizeFreely(BOX, 'nw', 900, 900, PAGE, 4)).toEqual({ x: 296, y: 296, width: 4, height: 4 });
+    expect(resizeFreely(BOX, 'se', 900, 900, PAGE, 4)).toEqual({ x: 100, y: 200, width: 500, height: 600 });
+    expect(resizeFreely(BOX, 'nw', -900, -900, PAGE, 4)).toEqual({ x: 0, y: 0, width: 300, height: 300 });
+  });
+});
+
+describe('drawing a box by dragging', () => {
+  it('lies between where the drag began and where it ended, whichever way it went', () => {
+    const box = { x: 100, y: 200, width: 150, height: 40 };
+    expect(boxBetween({ x: 100, y: 200 }, { x: 250, y: 240 }, PAGE, 2)).toEqual(box);
+    expect(boxBetween({ x: 250, y: 240 }, { x: 100, y: 200 }, PAGE, 2)).toEqual(box);
+    expect(boxBetween({ x: 250, y: 200 }, { x: 100, y: 240 }, PAGE, 2)).toEqual(box);
+  });
+
+  it('is cut off at the edges of the page', () => {
+    expect(boxBetween({ x: 500, y: 700 }, { x: 900, y: 950 }, PAGE, 2)).toEqual({ x: 500, y: 700, width: 100, height: 100 });
+    expect(boxBetween({ x: 50, y: 60 }, { x: -40, y: -70 }, PAGE, 2)).toEqual({ x: 0, y: 0, width: 50, height: 60 });
+  });
+
+  it('widens a drag that is too straight, about its own line', () => {
+    // Dragged dead level across a line of text.
+    expect(boxBetween({ x: 100, y: 300 }, { x: 250, y: 300 }, PAGE, 10)).toEqual({ x: 100, y: 295, width: 150, height: 10 });
+    expect(boxBetween({ x: 100, y: 300 }, { x: 103, y: 500 }, PAGE, 10)).toEqual({ x: 96.5, y: 300, width: 10, height: 200 });
+    // At the very edge of the page it is moved in to fit.
+    expect(boxBetween({ x: 100, y: 799 }, { x: 250, y: 800 }, PAGE, 10)).toEqual({ x: 100, y: 790, width: 150, height: 10 });
+    expect(boxBetween({ x: 0, y: 300 }, { x: 0, y: 400 }, PAGE, 10)).toEqual({ x: 0, y: 300, width: 10, height: 100 });
   });
 });

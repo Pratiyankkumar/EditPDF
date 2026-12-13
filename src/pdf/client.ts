@@ -7,6 +7,15 @@ import type {
   WorkerResponse,
   WorkerResults,
 } from './protocol.ts';
+import type { ShapeKind } from './shapeKinds.ts';
+
+/** A rectangle of a page, in PDF points from the page's top-left corner. */
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 /** A failure reported by the PDF worker. */
 export class PdfError extends Error {
@@ -84,33 +93,26 @@ export class PdfClient {
    * Puts a picture on a page. `rect` is the part of the page it fills, in PDF
    * points from the page's top-left corner. The picture's data is handed over to the worker.
    */
-  addImage(
-    pageIndex: number,
-    image: ImagePayload,
-    rect: { x: number; y: number; width: number; height: number },
-    zoom: number,
-    pixelRatio: number,
-  ) {
+  addImage(pageIndex: number, image: ImagePayload, rect: Rect, zoom: number, pixelRatio: number) {
     const { x, y, width, height } = rect;
     return this.send<'addImage'>({ type: 'addImage', pageIndex, image, x, y, width, height, zoom, pixelRatio }, [
       image.kind === 'jpeg' ? image.bytes : image.rgba,
     ]);
   }
 
-  /** Moves a picture, or changes its size, so that it fills `rect`, in PDF points from the page's top-left corner. */
-  moveImage(
-    pageIndex: number,
-    imageId: number,
-    revision: number,
-    rect: { x: number; y: number; width: number; height: number },
-    zoom: number,
-    pixelRatio: number,
-  ) {
+  /** Puts a whiteout, a highlight, a tick or a cross on a page, filling `rect`. `color` is written as #rrggbb. */
+  addShape(pageIndex: number, kind: ShapeKind, color: string, rect: Rect, zoom: number, pixelRatio: number) {
     const { x, y, width, height } = rect;
-    return this.send<'moveImage'>({
-      type: 'moveImage',
+    return this.send<'addShape'>({ type: 'addShape', pageIndex, kind, color, x, y, width, height, zoom, pixelRatio });
+  }
+
+  /** Moves an image or a shape, or changes its size, so that it fills `rect`. */
+  moveItem(pageIndex: number, itemId: number, revision: number, rect: Rect, zoom: number, pixelRatio: number) {
+    const { x, y, width, height } = rect;
+    return this.send<'moveItem'>({
+      type: 'moveItem',
       pageIndex,
-      imageId,
+      itemId,
       revision,
       x,
       y,
@@ -121,9 +123,9 @@ export class PdfClient {
     });
   }
 
-  /** Takes a picture off its page. */
-  removeImage(pageIndex: number, imageId: number, revision: number, zoom: number, pixelRatio: number) {
-    return this.send<'removeImage'>({ type: 'removeImage', pageIndex, imageId, revision, zoom, pixelRatio });
+  /** Takes an image or a shape off its page. */
+  removeItem(pageIndex: number, itemId: number, revision: number, zoom: number, pixelRatio: number) {
+    return this.send<'removeItem'>({ type: 'removeItem', pageIndex, itemId, revision, zoom, pixelRatio });
   }
 
   /** Takes back the latest edit. */

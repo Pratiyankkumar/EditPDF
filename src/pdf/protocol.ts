@@ -1,4 +1,5 @@
 import type { FontFamily } from './catalogue.ts';
+import type { ItemKind, ShapeKind } from './shapeKinds.ts';
 
 /** Size of a page in PDF points. */
 export interface PageSize {
@@ -35,10 +36,11 @@ export interface RunView {
   color: string;
 }
 
-/** A picture the editor added, positioned in CSS pixels from the page's top-left corner. */
-export interface ImageView {
+/** An image or a shape the editor added, positioned in CSS pixels from the page's top-left corner. */
+export interface ItemView {
   id: number;
-  /** Where the picture comes in the page's drawing order: whatever has a higher number is drawn over it. */
+  kind: ItemKind;
+  /** Where the item comes in the page's drawing order: whatever has a higher number is drawn over it. */
   order: number;
   x: number;
   y: number;
@@ -79,8 +81,8 @@ export interface PageSnapshot {
   /** RGBA pixels. */
   pixels: ArrayBuffer;
   runs: RunView[];
-  /** The pictures the editor added to the page, in the order they are drawn. */
-  images: ImageView[];
+  /** The images and shapes the editor added to the page, in the order they are drawn. */
+  items: ItemView[];
 }
 
 export interface EditSummary {
@@ -144,11 +146,12 @@ export type WorkerRequest =
       pixelRatio: number;
     }
   | {
-      type: 'moveImage';
+      type: 'addShape';
       pageIndex: number;
-      imageId: number;
-      revision: number;
-      /** The rectangle the picture is to fill, in PDF points from the top-left corner of the page as shown. */
+      kind: ShapeKind;
+      /** Written as #rrggbb. */
+      color: string;
+      /** The rectangle the shape fills, in PDF points from the top-left corner of the page as shown. */
       x: number;
       y: number;
       width: number;
@@ -156,7 +159,20 @@ export type WorkerRequest =
       zoom: number;
       pixelRatio: number;
     }
-  | { type: 'removeImage'; pageIndex: number; imageId: number; revision: number; zoom: number; pixelRatio: number }
+  | {
+      type: 'moveItem';
+      pageIndex: number;
+      itemId: number;
+      revision: number;
+      /** The rectangle the image or shape is to fill, in PDF points from the top-left corner of the page as shown. */
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      zoom: number;
+      pixelRatio: number;
+    }
+  | { type: 'removeItem'; pageIndex: number; itemId: number; revision: number; zoom: number; pixelRatio: number }
   | { type: 'undo' }
   | { type: 'redo' }
   | { type: 'save' };
@@ -168,8 +184,9 @@ export interface WorkerResults {
   addText: { snapshot: PageSnapshot; history: HistoryState };
   move: { snapshot: PageSnapshot; history: HistoryState };
   addImage: { snapshot: PageSnapshot; history: HistoryState };
-  moveImage: { snapshot: PageSnapshot; history: HistoryState };
-  removeImage: { snapshot: PageSnapshot; history: HistoryState };
+  addShape: { snapshot: PageSnapshot; history: HistoryState };
+  moveItem: { snapshot: PageSnapshot; history: HistoryState };
+  removeItem: { snapshot: PageSnapshot; history: HistoryState };
   /** `pageIndex` is the page that changed, or null when there was nothing to undo or redo. */
   undo: { pageIndex: number | null; history: HistoryState };
   redo: { pageIndex: number | null; history: HistoryState };

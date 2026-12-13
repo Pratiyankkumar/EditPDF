@@ -29,12 +29,15 @@ interface Props {
   tool: Tool;
   /** How text added to a page will look. */
   textStyle: TextStyle;
+  /** The colour of the highlighter, written as #rrggbb. */
+  highlightColor: string;
   onTool(tool: Tool): void;
   /** Called to choose an image file to put on a page. */
   onAddImage(): void;
   /** Called to make a signature and put it on a page. */
   onSign(): void;
   onTextStyle(change: Partial<TextStyle>): void;
+  onHighlightColor(color: string): void;
   onUndo(): void;
   onRedo(): void;
   onZoom(zoom: number): void;
@@ -49,8 +52,12 @@ const REDO_SHORTCUT = IS_APPLE ? '⇧⌘Z' : 'Ctrl+Y';
 
 /** What to do with each tool, said in a line at the end of the bar. */
 const HINTS: Record<Tool, string> = {
-  'edit-text': 'Click any text to edit it. Drag text or an image to move it.',
+  'edit-text': 'Click any text to edit it. Drag anything you added to move it.',
   'add-text': 'Click the page to type. Press Enter to add the text, then drag it to move it.',
+  whiteout: 'Drag to cover part of the page. It is hidden, not deleted from the file.',
+  highlight: 'Drag across what you want to highlight.',
+  tick: 'Click where you want a tick.',
+  cross: 'Click where you want a cross.',
 };
 
 /**
@@ -58,7 +65,7 @@ const HINTS: Record<Tool, string> = {
  * document: which file it is, and getting it in and out. The second holds
  * everything that works on the pages, in groups, and every group is always
  * there: undo and redo, how large the pages are shown, the tools and what
- * can be added in one go (an image, a signature), and how new text looks.
+ * can be added in one go (an image, a signature), and how what is added looks.
  */
 export function Toolbar({
   fileName,
@@ -69,10 +76,12 @@ export function Toolbar({
   saving,
   tool,
   textStyle,
+  highlightColor,
   onTool,
   onAddImage,
   onSign,
   onTextStyle,
+  onHighlightColor,
   onUndo,
   onRedo,
   onZoom,
@@ -195,8 +204,14 @@ export function Toolbar({
         </div>
         <span className="toolbar-divider" aria-hidden="true" />
 
-        {/* Always in view, so it is plain what can be chosen; in use only while text is being added. */}
-        <TextStyleControls style={textStyle} disabled={tool !== 'add-text'} onStyle={onTextStyle} />
+        {/* Always in view, so it is plain what can be chosen; in use only with a tool it has something to say about. */}
+        <TextStyleControls
+          style={textStyle}
+          tool={tool}
+          highlightColor={highlightColor}
+          onStyle={onTextStyle}
+          onHighlightColor={onHighlightColor}
+        />
 
         {/* Cut short when the bar has little room left, so the whole of it is also there on hover. */}
         <p className="toolbar-hint" title={HINTS[tool]}>
