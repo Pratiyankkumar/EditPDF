@@ -76,3 +76,25 @@ export function placeOnPage(natural: Size, page: Size, centre?: { x: number; y: 
   const middle = centre ?? { x: page.width / 2, y: page.height / 2 };
   return moveWithin({ x: middle.x - width / 2, y: middle.y - height / 2, width, height }, 0, 0, page);
 }
+
+/** How far a new image is set from one already lying where it was to go, each way. */
+const STAGGER = 12;
+
+/**
+ * Moves a new image off any that already lies in the same place. Put squarely
+ * on top, it would hide the other and look as if nothing had been added, as
+ * when the same signature is added twice. It steps down and to the right
+ * until its corner is its own, or the page runs out.
+ */
+export function clearOf(box: Box, others: readonly Box[], page: Size): Box {
+  const taken = (candidate: Box) =>
+    others.some((other) => Math.abs(other.x - candidate.x) < 1 && Math.abs(other.y - candidate.y) < 1);
+  let placed = box;
+  while (taken(placed)) {
+    const next = moveWithin(placed, STAGGER, STAGGER, page);
+    // Up against the corner of the page there is nowhere further to go.
+    if (next.x === placed.x && next.y === placed.y) break;
+    placed = next;
+  }
+  return placed;
+}

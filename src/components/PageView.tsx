@@ -27,7 +27,16 @@ import type { HistoryState, ImageView, PageSize, PageSnapshot, RunView, TextStyl
 import type { Tool } from '../textTools.ts';
 import { trackDrag } from './drag.ts';
 import { ImageGhost } from './ImageGhost.tsx';
-import { CORNERS, MIN_SIDE, moveWithin, placeOnPage, resizeFromCorner, type Box, type Corner } from './imageGeometry.ts';
+import {
+  clearOf,
+  CORNERS,
+  MIN_SIDE,
+  moveWithin,
+  placeOnPage,
+  resizeFromCorner,
+  type Box,
+  type Corner,
+} from './imageGeometry.ts';
 import { NewTextEditor } from './NewTextEditor.tsx';
 import { baselineBelowMiddle, textWidth } from './newTextStyle.ts';
 import { pageElementId } from './pageElement.ts';
@@ -542,7 +551,14 @@ export function PageView({
 
   /** Puts a new image on the page: at its own size if there is room, around the spot asked for. */
   const addImage = async ({ id, image, centre }: IncomingImage) => {
-    const box = placeOnPage(image, size, centre);
+    // The images already here are measured as shown, and the new one in PDF points.
+    const others = (snapshot?.images ?? []).map((other) => ({
+      x: other.x / snapshotZoom,
+      y: other.y / snapshotZoom,
+      width: other.width / snapshotZoom,
+      height: other.height / snapshotZoom,
+    }));
+    const box = clearOf(placeOnPage(image, size, centre), others, size);
     setPendingImages((current) => [...current, { id, url: image.url, box }]);
     onNotice(null);
     try {

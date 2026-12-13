@@ -90,6 +90,21 @@ Text and images are layered on screen in the order the page draws them, so whate
 
 An image stays on its page, and is never turned or cropped. Images that came with the PDF are left alone. Only the first frame of an animated GIF is used.
 
+A new image that would land exactly on one already there is set a little down and to the right of it, so that adding the same thing twice does not hide the first.
+
+## How signing works
+
+The Sign button opens a window (`src/components/SignatureDialog.tsx`) where a signature is drawn or typed. Either way the result is ink with nothing behind it, and it goes onto the page through the image code above. To the PDF, a signature is an image: it is moved, resized, removed and undone in the same way.
+
+1. A drawn signature is kept as the points the pen passed through, not as the pixels of the pad. When it is added, `src/signatureImage.ts` draws those points again on a larger canvas, between two and six times the size, so that it stays sharp when it is made bigger on the page. The line is rounded into curves through the middles of its segments, which hides the corners of a fast stroke.
+2. A typed signature is the name written in Caveat, the one handwriting font in `public/fonts`. If the font cannot be fetched, the device's own cursive font is used.
+3. Both are cut close around the ink (`src/signature.ts`), so the box on the page fits the signature and not the pad it was made on.
+4. It goes onto the page no larger than 180 by 64 points, which suits the line left for a signature on most forms, in the middle of the part of the page in view.
+
+The last signature is kept in memory for as long as the tab is open, and the window offers it again, so that several pages can be signed without making it each time. It is never written to the browser's storage and never leaves the device.
+
+This is a picture of a signature. It is not a digital signature with a certificate, and the file is not sealed against later changes.
+
 ## Fonts
 
 EditPDF is released under the MIT licence (`LICENSE`). The fonts in `public/fonts` are not part of that licence. Each is under the SIL Open Font License 1.1, and is included unmodified. The licence of each family is in `public/fonts/licenses`:

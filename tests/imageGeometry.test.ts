@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { moveWithin, placeOnPage, resizeFromCorner } from '../src/components/imageGeometry.ts';
+import { clearOf, moveWithin, placeOnPage, resizeFromCorner } from '../src/components/imageGeometry.ts';
 
 const PAGE = { width: 600, height: 800 };
 const BOX = { x: 100, y: 200, width: 200, height: 100 };
@@ -61,5 +61,26 @@ describe('placing a new image', () => {
       height: 60,
     });
     expect(placeOnPage({ width: 120, height: 60 }, PAGE, { x: 590, y: 5 })).toMatchObject({ x: 480, y: 0 });
+  });
+});
+
+describe('keeping a new image off one already there', () => {
+  const NEW = { x: 240, y: 370, width: 120, height: 60 };
+
+  it('leaves it where it was put when the place is free', () => {
+    expect(clearOf(NEW, [], PAGE)).toEqual(NEW);
+    expect(clearOf(NEW, [{ ...NEW, x: 300 }], PAGE)).toEqual(NEW);
+  });
+
+  it('steps it down and to the right of an image in the same place', () => {
+    expect(clearOf(NEW, [NEW], PAGE)).toEqual({ ...NEW, x: 252, y: 382 });
+    // The same signature added three times makes a little stair.
+    const second = clearOf(NEW, [NEW], PAGE);
+    expect(clearOf(NEW, [NEW, second], PAGE)).toEqual({ ...NEW, x: 264, y: 394 });
+  });
+
+  it('stops at the corner of the page', () => {
+    const corner = { x: 480, y: 740, width: 120, height: 60 };
+    expect(clearOf(corner, [corner], PAGE)).toEqual(corner);
   });
 });
