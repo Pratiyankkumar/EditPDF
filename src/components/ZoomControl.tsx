@@ -1,5 +1,6 @@
 import { MinusIcon, PlusIcon } from '@phosphor-icons/react';
 import { zoomIn, zoomOut, zoomPercent } from '../zoom.ts';
+import { tip } from './tip.ts';
 
 interface Props {
   /** CSS pixels per PDF point. */
@@ -22,7 +23,7 @@ export function ZoomControl({ zoom, onZoom, onFit }: Props) {
         onClick={() => onZoom(smaller)}
         disabled={smaller === zoom}
         aria-label="Zoom out"
-        title="Zoom out"
+        {...tip('Zoom out')}
       >
         <MinusIcon size={14} weight="bold" aria-hidden="true" />
       </button>
@@ -31,7 +32,7 @@ export function ZoomControl({ zoom, onZoom, onFit }: Props) {
         className="zoom-level"
         onClick={onFit}
         aria-label={`Zoom ${percent}%. Fit the page to the window`}
-        title="Fit the page to the window"
+        {...tip('Fit the page to the window')}
       >
         {percent}%
       </button>
@@ -41,7 +42,7 @@ export function ZoomControl({ zoom, onZoom, onFit }: Props) {
         onClick={() => onZoom(larger)}
         disabled={larger === zoom}
         aria-label="Zoom in"
-        title="Zoom in"
+        {...tip('Zoom in')}
       >
         <PlusIcon size={14} weight="bold" aria-hidden="true" />
       </button>

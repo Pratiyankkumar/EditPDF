@@ -80,7 +80,7 @@ An image file can be dropped on a page, or picked with the Add image button, whi
 
 1. `src/imageFiles.ts` reads the file in the browser. A photo (JPEG, WebP or AVIF with no see-through parts) is redrawn and kept as a JPEG, which is small. Anything else, such as a logo, a screenshot or a signature, is kept as exact pixels with its see-through parts. The longest side is cut down to 2,400 pixels. Because the image is always redrawn, details stored inside a photo's file, such as where it was taken, do not go into the PDF.
 2. `src/pdf/image.ts` puts it on top of the page as an image object, upright as the reader sees the page, even when the page is stored sideways. A JPEG is stored as it is, and pixels are stored packed without loss. The object is labelled `EditPDFImage`, which is how it is still known as the editor's own after the file is saved and opened again.
-3. A click chooses an image. It can then be dragged, resized by a corner with its proportions kept (`src/components/imageGeometry.ts`), or removed. While it is dragged, a copy of it follows the pointer (`src/components/ImageGhost.tsx`); nothing in the PDF changes until it is let go.
+3. A click chooses an image. It can then be dragged, resized by a corner with its proportions kept (`src/components/boxGeometry.ts`), or removed. While it is dragged, a copy of it follows the pointer (`src/components/ItemGhost.tsx`); nothing in the PDF changes until it is let go. Finding, moving and removing are shared with the shapes below, and live in `src/pdf/item.ts`.
 4. Each of these goes through the same save, read back and compare step as an edit, and is one step in the undo history.
 5. PDFium leaves the data of a removed image in the saved file. So after a removal the session opens the saved file afresh and saves it again, which drops the data, and keeps that copy if the page still looks exactly the same. An image that has been removed is not in the download.
 
@@ -91,6 +91,21 @@ Text and images are layered on screen in the order the page draws them, so whate
 An image stays on its page, and is never turned or cropped. Images that came with the PDF are left alone. Only the first frame of an animated GIF is used.
 
 A new image that would land exactly on one already there is set a little down and to the right of it, so that adding the same thing twice does not hide the first.
+
+## How whiteout, highlight, ticks and crosses work
+
+These four are *shapes*. Together with images they are the editor's *items*: things it put on a page that fill a box and can be moved, resized and removed. One set of code handles all of them (`src/pdf/item.ts` in the PDF, and the item code in `src/components/PageView.tsx` on screen).
+
+1. Every shape is drawn once in a square one unit on a side, and the object's matrix stretches that square over its box on the page (`src/pdf/shape.ts`). Moving or resizing a shape only changes the matrix, exactly as for an image, and it works the same on a page stored sideways.
+2. A whiteout is a filled rectangle. A highlight is a filled rectangle with the Multiply blend mode, so dark text under it stays dark and only the paper takes the colour. A tick and a cross are stroked lines with round ends, whose shapes are listed in `src/pdf/shapeKinds.ts`; the pen is 13 percent of the box, so it thickens as the shape grows.
+3. Each kind has its own label in the PDF (`EditPDFWhiteout`, `EditPDFHighlight`, `EditPDFTick`, `EditPDFCross`), which is how it is known again after the file is saved and reopened. A labelled shape whose ink no longer fills its box, as when other software has redrawn it, is left alone.
+4. With one of these tools in hand, a layer covers the page and takes every press. Whiteout and highlight are drawn by dragging (`boxBetween` in `src/components/boxGeometry.ts`); a tick or a cross goes down with a click, 14 points across. The tool stays in hand until Esc or another tool is picked, so several can be put down in a row.
+5. A whiteout takes the colour of the paper it is drawn on: the commonest colour along the edge of the box (`commonestColor` in `src/shapeTools.ts`), read from the picture of the page. On white paper that is white, and on a coloured band it is the band's colour.
+6. Shapes are chosen, moved, resized and removed only with the Edit text tool. A whiteout or a highlight stretches to any proportions; a tick or a cross keeps its own. Something small gets its outline and handles set a little way out from it, so that its middle can still be taken hold of.
+
+**A whiteout hides and does not delete.** The text under it stays in the file, and `tests/shape.test.ts` holds it to that, so that nobody mistakes it for redaction. The editor says so the first time a whiteout is used in a tab, and the README says so too. Deleting what is covered for good would be a separate feature.
+
+A highlight is a box, and is not tied to the text under it.
 
 ## How signing works
 
@@ -104,6 +119,12 @@ The Sign button opens a window (`src/components/SignatureDialog.tsx`) where a si
 The last signature is kept in memory for as long as the tab is open, and the window offers it again, so that several pages can be signed without making it each time. It is never written to the browser's storage and never leaves the device.
 
 This is a picture of a signature. It is not a digital signature with a certificate, and the file is not sealed against later changes.
+
+## Tips on hover
+
+Resting the pointer on a button, or reaching it with the keyboard, shows its name in a small label, and for some a line about what it does. One component serves the whole editor (`src/components/Tips.tsx`): a control only carries the attributes from `tip()` in `src/components/tip.ts`. The browser's own `title` tooltips are slow to appear and cannot be styled, so they are kept only for text that has been cut short, such as a long file name.
+
+Touch shows no tips, since a finger cannot rest on a button without pressing it.
 
 ## Fonts
 

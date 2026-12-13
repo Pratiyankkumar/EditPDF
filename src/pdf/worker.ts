@@ -93,16 +93,23 @@ async function handle(request: WorkerRequest): Promise<Handled<WorkerRequest['ty
       const snapshot = current.snapshot(request.pageIndex, request.zoom, request.pixelRatio);
       return { result: { snapshot, history: current.history }, transfer: [snapshot.pixels] };
     }
-    case 'moveImage': {
+    case 'addShape': {
       const current = requireSession();
       const { x, y, width, height } = request;
-      await current.moveImage(request.pageIndex, request.imageId, request.revision, { x, y, width, height });
+      await current.addShape(request.pageIndex, request.kind, request.color, { x, y, width, height });
       const snapshot = current.snapshot(request.pageIndex, request.zoom, request.pixelRatio);
       return { result: { snapshot, history: current.history }, transfer: [snapshot.pixels] };
     }
-    case 'removeImage': {
+    case 'moveItem': {
       const current = requireSession();
-      await current.removeImage(request.pageIndex, request.imageId, request.revision);
+      const { x, y, width, height } = request;
+      await current.moveItem(request.pageIndex, request.itemId, request.revision, { x, y, width, height });
+      const snapshot = current.snapshot(request.pageIndex, request.zoom, request.pixelRatio);
+      return { result: { snapshot, history: current.history }, transfer: [snapshot.pixels] };
+    }
+    case 'removeItem': {
+      const current = requireSession();
+      await current.removeItem(request.pageIndex, request.itemId, request.revision);
       const snapshot = current.snapshot(request.pageIndex, request.zoom, request.pixelRatio);
       return { result: { snapshot, history: current.history }, transfer: [snapshot.pixels] };
     }

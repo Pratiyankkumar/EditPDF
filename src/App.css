@@ -283,6 +283,13 @@
   color: var(--color-text);
 }
 
+/* A tool shown by its icon alone. */
+.tool.is-icon {
+  width: 36px;
+  justify-content: center;
+  padding: 0;
+}
+
 .tool.is-active {
   background: var(--color-surface);
   box-shadow:
@@ -453,21 +460,31 @@
   gap: var(--spacing-100);
 }
 
-/* Greyed out while no text is being added: there to be seen, with nothing yet to act on. */
-.text-style.is-off {
+/* One part of it: the font, size, weight and slant of new text, or the colour. */
+.text-style-part {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--spacing-100);
+}
+
+/* Greyed out while the tool in hand has no use for it: there to be seen, with nothing yet to act on. */
+.text-style-part.is-off {
   opacity: 0.45;
 }
 
-.text-style.is-off :disabled {
+.text-style-part.is-off :disabled {
   cursor: default;
+  /* The pointer is on the part as a whole, which is what says why it is greyed out. */
+  pointer-events: none;
 }
 
-/* Only the group as a whole is dimmed, not each control a second time. */
-.text-style.is-off .button:disabled {
+/* Only the part as a whole is dimmed, not each control a second time. */
+.text-style-part.is-off .button:disabled {
   opacity: 1;
 }
 
-.text-style.is-off .field:hover {
+.text-style-part.is-off .field:hover {
   border-color: var(--color-border);
 }
 
@@ -873,52 +890,71 @@
   outline: 1px dashed var(--color-text-muted);
 }
 
-/* Images added to a page */
+/* Images and shapes added to a page */
 
-/* The box over an image: it is taken hold of here, to be moved. */
-.image {
+/* The box over an image or a shape: it is taken hold of here, to be moved. */
+.item {
   position: absolute;
   border-radius: 2px;
   outline-offset: 1px;
   cursor: move;
 }
 
-.image:hover,
-.image:focus-visible {
+.item:hover,
+.item:focus-visible {
   outline: 1px solid var(--color-accent);
 }
 
-.image.is-selected {
+.item.is-selected {
   outline: 2px solid var(--color-accent);
-  /* Once chosen, a finger on the image drags it, and does not scroll the page. */
+  /* Once chosen, a finger on it drags it, and does not scroll the page. */
   touch-action: none;
 }
 
+/*
+ * A small one, such as a tick, has its outline and handles set out from it.
+ * Handles on its own corners would cover it, leaving nothing to drag it by.
+ */
+.item.is-selected.is-small {
+  outline-offset: 7px;
+}
+
 /* While it is dragged, its copy shows where it is, and the box it left has no outline. */
-.image.is-dragged,
-.page.is-moving .image {
+.item.is-dragged,
+.page.is-moving .item {
   outline: none;
 }
 
-.page-runs.is-busy .image,
-.page-runs.is-busy .image-controls {
+.page-runs.is-busy .item,
+.page-runs.is-busy .item-controls {
   pointer-events: none;
 }
 
-/* While text is being added, a click on an image writes on top of it. */
-.page.is-adding .image {
+/* While text is being added, a click on an image or a shape writes on top of it. */
+.page.is-adding .item {
   pointer-events: none;
 }
 
-/* What the chosen image is changed with: a handle on each corner, and a button to remove it. */
-.image-controls {
+/* What the chosen one is changed with: a handle on each corner, and a button to remove it. */
+.item-controls {
   position: absolute;
   z-index: 1001;
-  /* Only the handles and the button take the pointer; the rest is the image's own. */
+  /* Only the handles and the button take the pointer; the rest is the item's own. */
   pointer-events: none;
 }
 
-.image-handle {
+/* Around a small one the handles stand off by the same distance as its outline. */
+.item-controls.is-small {
+  margin: -8px;
+  padding: 8px;
+  box-sizing: content-box;
+}
+
+.item-controls.is-small .item-handle::after {
+  inset: -5px;
+}
+
+.item-handle {
   position: absolute;
   width: 12px;
   height: 12px;
@@ -932,37 +968,37 @@
 }
 
 /* A handle is small to look at, and larger to take hold of. */
-.image-handle::after {
+.item-handle::after {
   position: absolute;
   inset: -9px;
   content: '';
 }
 
-.image-handle.is-nw {
+.item-handle.is-nw {
   top: 0;
   left: 0;
   cursor: nwse-resize;
 }
 
-.image-handle.is-ne {
+.item-handle.is-ne {
   top: 0;
   left: 100%;
   cursor: nesw-resize;
 }
 
-.image-handle.is-sw {
+.item-handle.is-sw {
   top: 100%;
   left: 0;
   cursor: nesw-resize;
 }
 
-.image-handle.is-se {
+.item-handle.is-se {
   top: 100%;
   left: 100%;
   cursor: nwse-resize;
 }
 
-.image-remove {
+.item-remove {
   position: absolute;
   top: -44px;
   right: 0;
@@ -982,23 +1018,23 @@
 }
 
 /* At the top of a page there is no room above the image, so the button goes below it. */
-.image-remove.is-below {
+.item-remove.is-below {
   top: auto;
   bottom: -44px;
 }
 
-.image-remove:hover:not(:disabled) {
+.item-remove:hover:not(:disabled) {
   border-color: #e3a5a8;
   background: var(--color-error-soft);
 }
 
-.image-remove:focus-visible {
+.item-remove:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
 
 /* The place a dragged image is leaving, dimmed. */
-.image-leaving {
+.item-leaving {
   position: absolute;
   z-index: 1000;
   background: rgba(255, 255, 255, 0.75);
@@ -1006,7 +1042,7 @@
 }
 
 /* A copy of the dragged image, lifted off the page. */
-.image-ghost {
+.item-ghost {
   position: absolute;
   z-index: 1003;
   outline: 2px solid var(--color-accent);
@@ -1014,9 +1050,50 @@
   pointer-events: none;
 }
 
-.image-ghost.is-dropped {
+.item-ghost.is-dropped {
   box-shadow: none;
   outline: 1px dashed var(--color-text-muted);
+}
+
+/* Drawing shapes on a page */
+
+/* Laid over the whole page while a shape tool is in hand: a press on it draws, and nothing under it is reached. */
+.draw-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1004;
+  cursor: crosshair;
+  user-select: none;
+  /* A finger dragged sideways draws, and dragged up or down still scrolls the page. */
+  touch-action: pan-y;
+}
+
+/* A tick or a cross goes down with a tap, so a finger is free to scroll either way. */
+.draw-layer.is-tick,
+.draw-layer.is-cross {
+  touch-action: auto;
+}
+
+/* A shape as it will look, while it is drawn and until the PDF has it. */
+.shape-preview {
+  position: absolute;
+  z-index: 1002;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* A patch the colour of the paper would not show while it is drawn without a line around it. */
+.shape-preview.is-whiteout {
+  outline: 1px dashed var(--color-text-muted);
+}
+
+/* A highlighter darkens the paper and leaves the ink on it as it was, here as in the PDF. */
+.shape-preview.is-highlight {
+  mix-blend-mode: multiply;
+}
+
+.shape-preview.is-pending {
+  opacity: 0.8;
 }
 
 /* An image that has been chosen, shown where it will go while it is put into the PDF. */
@@ -1256,6 +1333,51 @@
   pointer-events: none;
 }
 
+/*
+ * The label shown under a control the pointer rests on: its name, and
+ * sometimes a line more. It is placed by `Tips.tsx`, and is never in the
+ * pointer's way.
+ */
+.tip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2000;
+  max-width: 240px;
+  padding: 5px var(--spacing-100);
+  border-radius: 6px;
+  background: #1b1f24;
+  box-shadow: 0 4px 12px rgba(16, 24, 40, 0.22);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 1.35;
+  pointer-events: none;
+  animation: tip-in 90ms ease-out;
+}
+
+.tip-title {
+  display: block;
+  font-weight: 600;
+}
+
+.tip-more {
+  display: block;
+  margin-top: 1px;
+  color: rgba(255, 255, 255, 0.76);
+}
+
+@keyframes tip-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tip {
+    animation: none;
+  }
+}
+
 /* Shown while an image is dragged in from outside: the pages stay in view, so it can be aimed. */
 .drop-hint {
   position: fixed;
@@ -1279,22 +1401,15 @@
  * icons say enough. The zoom, which a pinch can do instead, goes last. What
  * still does not fit is reached by scrolling the bar sideways.
  */
-@media (max-width: 1400px) {
+@media (max-width: 1560px) {
   .toolbar-hint {
     display: none;
   }
 }
 
-@media (max-width: 1250px) {
-  .toolbar-bar .tool-label,
+@media (max-width: 1400px) {
   .toolbar-insert .button-label {
     display: none;
-  }
-
-  .toolbar-bar .tool {
-    width: 40px;
-    justify-content: center;
-    padding: 0;
   }
 
   .toolbar-insert {
@@ -1302,11 +1417,37 @@
     justify-content: center;
     padding: 0;
   }
-}
 
-@media (max-width: 1000px) {
   .font-picker-button {
     width: 150px;
+  }
+}
+
+@media (max-width: 1250px) {
+  .toolbar-bar .tool-label {
+    display: none;
+  }
+
+  .toolbar-bar .tool {
+    width: 36px;
+    justify-content: center;
+    padding: 0;
+  }
+}
+
+@media (max-width: 1100px) {
+  .toolbar-bar {
+    gap: var(--spacing-50);
+    padding: 0 var(--spacing-100);
+  }
+
+  .text-style,
+  .text-style-part {
+    gap: var(--spacing-50);
+  }
+
+  .font-picker-button {
+    width: 120px;
   }
 }
 

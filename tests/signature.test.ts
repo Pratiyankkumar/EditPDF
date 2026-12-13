@@ -93,7 +93,7 @@ describe('putting a signature on a page', () => {
     const rect = { x: 300, y: 500, ...size };
     await session.addImage(0, { kind: 'pixels', rgba, width: side, height: side }, rect);
     const after = session.snapshot(0, 1, 1);
-    expect(after.images).toHaveLength(1);
+    expect(after.items).toHaveLength(1);
 
     // Along the line the page has darkened; beside it, inside the same box, it is as it was.
     const colourAt = (shot: PageSnapshot, x: number, y: number) => {

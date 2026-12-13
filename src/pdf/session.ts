@@ -15,17 +15,11 @@ import {
 } from './engine.ts';
 import { recogniseFace } from './catalogue.ts';
 import { classifyFont, EmbeddedFonts, FontFiles, type FontLoader, type FontStyle } from './fonts.ts';
-import {
-  moveImage,
-  placeImage,
-  readAddedImages,
-  removeImage,
-  type AddedImage,
-  type ImageContext,
-  type ImageSource,
-  type ViewRect,
-} from './image.ts';
-import type { HistoryState, ImageView, PageSize, PageSnapshot, RunView, TextStyle } from './protocol.ts';
+import { placeImage, type ImageSource } from './image.ts';
+import { moveItem, readAddedItems, removeItem, type AddedItem, type ItemContext, type ViewRect } from './item.ts';
+import type { HistoryState, ItemView, PageSize, PageSnapshot, RunView, TextStyle } from './protocol.ts';
+import { placeShape } from './shape.ts';
+import type { ShapeKind } from './shapeKinds.ts';
 
 /** Largest image the editor will render for one page, in pixels. */
 const MAX_PAGE_PIXELS = 24_000_000;
@@ -45,8 +39,8 @@ const MAX_CHECK_PIXELS = 2_000_000;
 // Room left around the redrawn text for the soft edges of its letters.
 const CHECK_MARGIN_EM = 0.25;
 const CHECK_MARGIN_PIXELS = 2;
-// Room left around a picture for the soft edge it gets when it does not fall on whole pixels, in PDF points.
-const IMAGE_CHECK_MARGIN = 1;
+// Room left around an image or a shape for the soft edge it gets when it does not fall on whole pixels, in PDF points.
+const ITEM_CHECK_MARGIN = 1;
 
 /** Thrown when an edit refers to a version of the page that has since changed. */
 export class StalePageError extends Error {
@@ -75,8 +69,8 @@ interface LoadedPage {
   handle: number;
   revision: number;
   analysis: PageAnalysis | undefined;
-  /** The pictures the editor added to the page, once they have been looked for. */
-  images: AddedImage[] | undefined;
+  /** The images and shapes the editor added to the page, once they have been looked for. */
+  items: AddedItem[] | undefined;
 }
 
 /** A state of the document that undo or redo can return to. */
@@ -165,7 +159,7 @@ export class DocumentSession {
       if (pageIndex < 0 || pageIndex >= this.pageSizes.length) throw new Error(`There is no page ${pageIndex + 1}`);
       const handle = this.engine.FPDF_LoadPage(this.document.doc, pageIndex);
       if (!handle) throw new Error(`Page ${pageIndex + 1} could not be read`);
-      page = { handle, revision: this.nextRevision++, analysis: undefined, images: undefined };
+      page = { handle, revision: this.nextRevision++, analysis: undefined, items: undefined };
       this.pages.set(pageIndex, page);
     }
     return page;
@@ -185,13 +179,13 @@ export class DocumentSession {
     return page.analysis;
   }
 
-  private imagesOn(pageIndex: number, page: LoadedPage): AddedImage[] {
+  private itemsOn(pageIndex: number, page: LoadedPage): AddedItem[] {
     const size = this.pageSizes[pageIndex];
-    page.images ??= readAddedImages(this.engine, page.handle, size.width, size.height);
-    return page.images;
+    page.items ??= readAddedItems(this.engine, page.handle, size.width, size.height);
+    return page.items;
   }
 
-  private imageContext(pageIndex: number, page: LoadedPage): ImageContext {
+  private itemContext(pageIndex: number, page: LoadedPage): ItemContext {
     const size = this.pageSizes[pageIndex];
     return {
       engine: this.engine,
@@ -274,14 +268,15 @@ export class DocumentSession {
       pixelHeight,
       pixels: renderPage(this.engine, page.handle, pixelWidth, pixelHeight).buffer,
       runs: analysis.runs.map((run) => this.describeRun(page, run, locked, viewWidth, viewHeight, zoom)),
-      images: this.imagesOn(pageIndex, page).map(
-        (image, id): ImageView => ({
+      items: this.itemsOn(pageIndex, page).map(
+        (item, id): ItemView => ({
           id,
-          order: image.order,
-          x: image.rect.x * zoom,
-          y: image.rect.y * zoom,
-          width: image.rect.width * zoom,
-          height: image.rect.height * zoom,
+          kind: item.kind,
+          order: item.order,
+          x: item.rect.x * zoom,
+          y: item.rect.y * zoom,
+          width: item.rect.width * zoom,
+          height: item.rect.height * zoom,
         }),
       ),
     };
@@ -427,39 +422,54 @@ export class DocumentSession {
    */
   async addImage(pageIndex: number, source: ImageSource, rect: ViewRect): Promise<void> {
     const page = this.loadPage(pageIndex);
-    await this.change(pageIndex, IMAGE_CHECK_MARGIN, async () => ({
+    await this.change(pageIndex, ITEM_CHECK_MARGIN, async () => ({
       value: undefined,
-      areas: [placeImage(this.imageContext(pageIndex, page), source, rect)],
+      areas: [placeImage(this.itemContext(pageIndex, page), source, rect)],
     }));
   }
 
   /**
-   * Moves a picture the editor added, or changes its size, so that it fills
-   * `rect`. `revision` must match the snapshot the picture came from.
+   * Puts a shape on top of a page, filling `rect`, which is measured in PDF
+   * points from the top-left corner of the page as shown. `color` is written
+   * as #rrggbb. Throws PageDamageError, leaving the document as it was, if
+   * the saved page would differ anywhere other than under the shape.
    */
-  async moveImage(pageIndex: number, imageId: number, revision: number, rect: ViewRect): Promise<void> {
+  async addShape(pageIndex: number, kind: ShapeKind, color: string, rect: ViewRect): Promise<void> {
     const page = this.loadPage(pageIndex);
-    const image = page.revision === revision ? this.imagesOn(pageIndex, page)[imageId] : undefined;
-    if (!image) throw new StalePageError();
-    await this.change(pageIndex, IMAGE_CHECK_MARGIN, async () => ({
+    await this.change(pageIndex, ITEM_CHECK_MARGIN, async () => ({
       value: undefined,
-      areas: moveImage(this.imageContext(pageIndex, page), image, rect),
+      areas: [placeShape(this.itemContext(pageIndex, page), kind, color, rect)],
     }));
   }
 
   /**
-   * Takes a picture the editor added off its page, and its data out of the
-   * document. `revision` must match the snapshot the picture came from.
+   * Moves an image or a shape the editor added, or changes its size, so that
+   * it fills `rect`. `revision` must match the snapshot the item came from.
    */
-  async removeImage(pageIndex: number, imageId: number, revision: number): Promise<void> {
+  async moveItem(pageIndex: number, itemId: number, revision: number, rect: ViewRect): Promise<void> {
     const page = this.loadPage(pageIndex);
-    const image = page.revision === revision ? this.imagesOn(pageIndex, page)[imageId] : undefined;
-    if (!image) throw new StalePageError();
+    const item = page.revision === revision ? this.itemsOn(pageIndex, page)[itemId] : undefined;
+    if (!item) throw new StalePageError();
+    await this.change(pageIndex, ITEM_CHECK_MARGIN, async () => ({
+      value: undefined,
+      areas: moveItem(this.itemContext(pageIndex, page), item, rect),
+    }));
+  }
+
+  /**
+   * Takes an image or a shape the editor added off its page, and an image's
+   * data out of the document. `revision` must match the snapshot the item came from.
+   */
+  async removeItem(pageIndex: number, itemId: number, revision: number): Promise<void> {
+    const page = this.loadPage(pageIndex);
+    const item = page.revision === revision ? this.itemsOn(pageIndex, page)[itemId] : undefined;
+    if (!item) throw new StalePageError();
     await this.change(
       pageIndex,
-      IMAGE_CHECK_MARGIN,
-      async () => ({ value: undefined, areas: [removeImage(this.imageContext(pageIndex, page), image)] }),
-      { leavesDataBehind: true },
+      ITEM_CHECK_MARGIN,
+      async () => ({ value: undefined, areas: [removeItem(this.itemContext(pageIndex, page), item)] }),
+      // A shape is a few numbers in the page itself. Only an image has data of its own to leave behind.
+      { leavesDataBehind: item.kind === 'image' },
     );
   }
 
@@ -497,7 +507,7 @@ export class DocumentSession {
       if (changedPixels > 0) throw new PageDamageError(changedPixels);
       page.revision = this.nextRevision++;
       page.analysis = undefined;
-      page.images = undefined;
+      page.items = undefined;
       this.currentBytes = options.leavesDataBehind ? this.shedUnusedData(saved, pageIndex) : saved;
       this.stateId = ++this.lastStateId;
       this.past.push(before);
@@ -518,7 +528,7 @@ export class DocumentSession {
           // original failure below is the one worth reporting.
           page.revision = this.nextRevision++;
           page.analysis = undefined;
-          page.images = undefined;
+          page.items = undefined;
           this.currentBytes = undefined;
           this.stateId = ++this.lastStateId;
         }

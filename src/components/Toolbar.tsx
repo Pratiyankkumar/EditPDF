@@ -13,6 +13,7 @@ import type { HistoryState, TextStyle } from '../pdf/protocol.ts';
 import type { Tool } from '../textTools.ts';
 import { Logo } from './Logo.tsx';
 import { TextStyleControls } from './TextStyleControls.tsx';
+import { tip } from './tip.ts';
 import { ToolSwitch } from './ToolSwitch.tsx';
 import { ZoomControl } from './ZoomControl.tsx';
 
@@ -29,12 +30,15 @@ interface Props {
   tool: Tool;
   /** How text added to a page will look. */
   textStyle: TextStyle;
+  /** The colour of the highlighter, written as #rrggbb. */
+  highlightColor: string;
   onTool(tool: Tool): void;
   /** Called to choose an image file to put on a page. */
   onAddImage(): void;
   /** Called to make a signature and put it on a page. */
   onSign(): void;
   onTextStyle(change: Partial<TextStyle>): void;
+  onHighlightColor(color: string): void;
   onUndo(): void;
   onRedo(): void;
   onZoom(zoom: number): void;
@@ -49,8 +53,12 @@ const REDO_SHORTCUT = IS_APPLE ? '⇧⌘Z' : 'Ctrl+Y';
 
 /** What to do with each tool, said in a line at the end of the bar. */
 const HINTS: Record<Tool, string> = {
-  'edit-text': 'Click any text to edit it. Drag text or an image to move it.',
+  'edit-text': 'Click any text to edit it. Drag anything you added to move it.',
   'add-text': 'Click the page to type. Press Enter to add the text, then drag it to move it.',
+  whiteout: 'Drag to cover part of the page. It is hidden, not deleted from the file.',
+  highlight: 'Drag across what you want to highlight.',
+  tick: 'Click where you want a tick.',
+  cross: 'Click where you want a cross.',
 };
 
 /**
@@ -58,7 +66,7 @@ const HINTS: Record<Tool, string> = {
  * document: which file it is, and getting it in and out. The second holds
  * everything that works on the pages, in groups, and every group is always
  * there: undo and redo, how large the pages are shown, the tools and what
- * can be added in one go (an image, a signature), and how new text looks.
+ * can be added in one go (an image, a signature), and how what is added looks.
  */
 export function Toolbar({
   fileName,
@@ -69,10 +77,12 @@ export function Toolbar({
   saving,
   tool,
   textStyle,
+  highlightColor,
   onTool,
   onAddImage,
   onSign,
   onTextStyle,
+  onHighlightColor,
   onUndo,
   onRedo,
   onZoom,
@@ -89,7 +99,7 @@ export function Toolbar({
     <header className="toolbar">
       <div className="toolbar-main">
         <div className="toolbar-doc">
-          <a className="toolbar-home" href={HOME_URL} aria-label="EditPDF home" title="EditPDF home">
+          <a className="toolbar-home" href={HOME_URL} aria-label="EditPDF home" {...tip('EditPDF home')}>
             <Logo />
           </a>
           <span className="toolbar-name" title={fileName}>
@@ -97,13 +107,16 @@ export function Toolbar({
           </span>
           <span className="toolbar-status-slot" role="status">
             {unsaved && (
-              <span className="toolbar-status is-waiting" title="Your changes stay in this tab until you download the PDF">
+              <span
+                className="toolbar-status is-waiting"
+                {...tip('Not downloaded yet', 'Your changes stay in this tab until you download the PDF')}
+              >
                 <span className="toolbar-status-dot" aria-hidden="true" />
                 <span className="toolbar-status-label">Not downloaded yet</span>
               </span>
             )}
             {downloaded && (
-              <span className="toolbar-status is-done" title="The PDF you downloaded has every change">
+              <span className="toolbar-status is-done" {...tip('Downloaded', 'The PDF you downloaded has every change')}>
                 <CheckIcon size={12} weight="bold" aria-hidden="true" />
                 <span className="toolbar-status-label">Downloaded</span>
               </span>
@@ -119,7 +132,7 @@ export function Toolbar({
             disabled={opening || saving}
             // The label is hidden on a narrow screen, so the name is given here too.
             aria-label={opening ? openLabel : 'Open another PDF'}
-            title="Open another PDF"
+            {...tip('Open another PDF')}
           >
             <FolderOpenIcon size={18} weight="bold" aria-hidden="true" />
             <span className="button-label">{openLabel}</span>
@@ -130,7 +143,7 @@ export function Toolbar({
             onClick={onDownload}
             disabled={opening || saving}
             aria-label={downloadLabel}
-            title="Download the PDF with your changes"
+            {...tip('Download PDF', 'A new file with your changes. The one you opened is left as it is.')}
           >
             <DownloadSimpleIcon size={18} weight="bold" aria-hidden="true" />
             <span className="button-label">{downloadLabel}</span>
@@ -146,7 +159,7 @@ export function Toolbar({
             onClick={onUndo}
             disabled={!history.canUndo || opening}
             aria-label="Undo"
-            title={`Undo (${UNDO_SHORTCUT})`}
+            {...tip(`Undo (${UNDO_SHORTCUT})`)}
           >
             <ArrowUUpLeftIcon size={18} weight="bold" aria-hidden="true" />
           </button>
@@ -156,7 +169,7 @@ export function Toolbar({
             onClick={onRedo}
             disabled={!history.canRedo || opening}
             aria-label="Redo"
-            title={`Redo (${REDO_SHORTCUT})`}
+            {...tip(`Redo (${REDO_SHORTCUT})`)}
           >
             <ArrowUUpRightIcon size={18} weight="bold" aria-hidden="true" />
           </button>
@@ -175,7 +188,7 @@ export function Toolbar({
             disabled={opening}
             // The label is hidden on a narrow screen, so the name is given here too.
             aria-label="Add image"
-            title="Add an image from this device. You can also drop one on a page."
+            {...tip('Add image', 'Pick one from this device. You can also drop one on a page.')}
           >
             <ImageIcon size={18} weight="bold" aria-hidden="true" />
             <span className="button-label">Image</span>
@@ -187,7 +200,7 @@ export function Toolbar({
             disabled={opening}
             aria-label="Sign"
             aria-haspopup="dialog"
-            title="Draw or type your signature and put it on a page"
+            {...tip('Sign', 'Draw or type your signature and put it on a page')}
           >
             <SignatureIcon size={18} weight="bold" aria-hidden="true" />
             <span className="button-label">Sign</span>
@@ -195,8 +208,14 @@ export function Toolbar({
         </div>
         <span className="toolbar-divider" aria-hidden="true" />
 
-        {/* Always in view, so it is plain what can be chosen; in use only while text is being added. */}
-        <TextStyleControls style={textStyle} disabled={tool !== 'add-text'} onStyle={onTextStyle} />
+        {/* Always in view, so it is plain what can be chosen; in use only with a tool it has something to say about. */}
+        <TextStyleControls
+          style={textStyle}
+          tool={tool}
+          highlightColor={highlightColor}
+          onStyle={onTextStyle}
+          onHighlightColor={onHighlightColor}
+        />
 
         {/* Cut short when the bar has little room left, so the whole of it is also there on hover. */}
         <p className="toolbar-hint" title={HINTS[tool]}>

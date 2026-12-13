@@ -13,35 +13,43 @@ import { DotsSixVerticalIcon, TrashIcon } from '@phosphor-icons/react';
 import type { IncomingImage } from '../imageFiles.ts';
 import {
   describeAddError,
-  describeAddImageError,
+  describeAddItemError,
   describeEdit,
   describeError,
-  describeImageError,
+  describeItemError,
   describeMoveError,
+  DRAG_TO_DRAW,
   LINE_CANNOT_MOVE,
   PAGE_LOCKED_FOR_ADDING,
+  WHITEOUT_ONLY_HIDES,
   type Notice,
 } from '../messages.ts';
 import { PdfError, type PdfClient } from '../pdf/client.ts';
-import type { HistoryState, ImageView, PageSize, PageSnapshot, RunView, TextStyle } from '../pdf/protocol.ts';
+import type { HistoryState, ItemView, PageSize, PageSnapshot, RunView, TextStyle } from '../pdf/protocol.ts';
+import { isBox, isStroked, type ShapeKind } from '../pdf/shapeKinds.ts';
+import { commonestColor, isShapeTool, ITEM_NAMES, MIN_DRAWN_SIDE, STAMP_SIDE } from '../shapeTools.ts';
 import type { Tool } from '../textTools.ts';
-import { trackDrag } from './drag.ts';
-import { ImageGhost } from './ImageGhost.tsx';
 import {
+  boxBetween,
   clearOf,
   CORNERS,
   MIN_SIDE,
   moveWithin,
   placeOnPage,
+  resizeFreely,
   resizeFromCorner,
   type Box,
   type Corner,
-} from './imageGeometry.ts';
+} from './boxGeometry.ts';
+import { trackDrag } from './drag.ts';
+import { tip } from './tip.ts';
+import { ItemGhost } from './ItemGhost.tsx';
 import { NewTextEditor } from './NewTextEditor.tsx';
 import { baselineBelowMiddle, textWidth } from './newTextStyle.ts';
 import { pageElementId } from './pageElement.ts';
 import { RunEditor } from './RunEditor.tsx';
 import { RunGhost } from './RunGhost.tsx';
+import { ShapePreview } from './ShapePreview.tsx';
 
 interface Props {
   client: PdfClient;
@@ -59,6 +67,8 @@ interface Props {
   tool: Tool;
   /** How text added to the page will look. */
   textStyle: TextStyle;
+  /** The colour of a highlight, a tick or a cross put on the page, written as #rrggbb. */
+  shapeColor: string;
   /** An image to put on this page, or null when there is none on its way. */
   incoming: IncomingImage | null;
   /** Called once the page has taken charge of the incoming image. */
@@ -98,12 +108,20 @@ interface Moving {
   dropped: boolean;
 }
 
-/** An image being dragged to another place, or to another size. Boxes are in CSS pixels. */
-interface ImageDrag {
-  image: ImageView;
+/** An image or a shape being dragged to another place, or to another size. Boxes are in CSS pixels. */
+interface ItemDrag {
+  item: ItemView;
   to: Box;
-  /** True once the image has been let go and is being changed in the PDF. */
+  /** True once it has been let go and is being changed in the PDF. */
   dropped: boolean;
+}
+
+/** A shape on its way onto the page: being drawn, or drawn and being added to the PDF. Its box is in PDF points. */
+interface NewShape {
+  id: number;
+  kind: ShapeKind;
+  color: string;
+  box: Box;
 }
 
 /** An image that has been chosen and is being added to the PDF. Its box is in PDF points. */
@@ -135,14 +153,22 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
 };
 
-/** How close the button that removes an image may come to the top of its page before it goes below the image instead. */
+/** How close the button that removes an item may come to the top of its page before it goes below the item instead. */
 const REMOVE_BUTTON_ROOM = 44;
+/** The shortest side a tick or a cross can be dragged down to, in PDF points. */
+const MIN_STAMP_SIDE = 6;
+/** An item with a side shorter than this, in CSS pixels, has its handles set out from its corners, leaving it room to be taken hold of. */
+const SMALL_ITEM_SIDE = 40;
 
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), Math.max(low, high));
 
 const toStyle = (box: Box) => ({ left: box.x, top: box.y, width: box.width, height: box.height });
 
-const boxOf = (image: ImageView): Box => ({ x: image.x, y: image.y, width: image.width, height: image.height });
+const boxOf = (item: ItemView): Box => ({ x: item.x, y: item.y, width: item.width, height: item.height });
+
+const scaled = (box: Box, by: number): Box => ({ x: box.x * by, y: box.y * by, width: box.width * by, height: box.height * by });
+
+const capitalised = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 const sameBox = (a: Box, b: Box) =>
   Math.abs(a.x - b.x) < 0.5 &&
@@ -151,6 +177,9 @@ const sameBox = (a: Box, b: Box) =>
   Math.abs(a.height - b.height) < 0.5;
 
 let nextNewTextId = 1;
+let nextNewShapeId = 1;
+// Said once in a tab, the first time something is covered.
+let saidWhiteoutOnlyHides = false;
 
 /**
  * Reads the page colour beside a run, to paint behind the text field. The
@@ -192,15 +221,47 @@ function findChangedRun(before: PageSnapshot, after: PageSnapshot): RunView | un
   );
 }
 
-/** Finds the image that differs between two versions of a page: one that appeared or moved, or failing that one that went. */
-function findChangedImage(before: PageSnapshot, after: PageSnapshot): ImageView | undefined {
+/** Finds the image or shape that differs between two versions of a page: one that appeared or moved, or failing that one that went. */
+function findChangedItem(before: PageSnapshot, after: PageSnapshot): ItemView | undefined {
+  const same = (a: ItemView, b: ItemView) => a.kind === b.kind && sameBox(a, b);
   return (
-    after.images.find((image) => !before.images.some((other) => sameBox(image, other))) ??
-    before.images.find((image) => !after.images.some((other) => sameBox(image, other)))
+    after.items.find((item) => !before.items.some((other) => same(item, other))) ??
+    before.items.find((item) => !after.items.some((other) => same(item, other)))
   );
 }
 
-/** Scrolls the window so that a line or an image of the page is visible, if it is not already. */
+/**
+ * Reads the colour of the paper around a box of the page, for a whiteout to
+ * take. It is the colour most of the box's edge has, so that a patch over a
+ * word in a coloured band is the colour of the band. `box` is in PDF points.
+ */
+function samplePaper(canvas: HTMLCanvasElement | null, box: Box, pageWidth: number): string {
+  const context = canvas?.getContext('2d', { willReadFrequently: true });
+  if (!canvas || !context || canvas.width === 0 || canvas.height === 0) return '#ffffff';
+  const scale = canvas.width / pageWidth;
+  const left = clamp(Math.round(box.x * scale), 0, canvas.width - 1);
+  const top = clamp(Math.round(box.y * scale), 0, canvas.height - 1);
+  const right = clamp(Math.round((box.x + box.width) * scale) - 1, left, canvas.width - 1);
+  const bottom = clamp(Math.round((box.y + box.height) * scale) - 1, top, canvas.height - 1);
+  const width = right - left + 1;
+  const height = bottom - top + 1;
+  // The four edges of the box, each one pixel thick.
+  const strips = [
+    context.getImageData(left, top, width, 1).data,
+    context.getImageData(left, bottom, width, 1).data,
+    context.getImageData(left, top, 1, height).data,
+    context.getImageData(right, top, 1, height).data,
+  ];
+  const edge = new Uint8ClampedArray(strips.reduce((total, strip) => total + strip.length, 0));
+  let offset = 0;
+  for (const strip of strips) {
+    edge.set(strip, offset);
+    offset += strip.length;
+  }
+  return commonestColor(edge);
+}
+
+/** Scrolls the window so that a line, an image or a shape of the page is visible, if it is not already. */
 function scrollToRun(page: HTMLElement, run: { y: number; height: number }): void {
   const toolbarHeight = document.querySelector('.toolbar')?.getBoundingClientRect().height ?? 0;
   const top = page.getBoundingClientRect().top + run.y;
@@ -221,6 +282,7 @@ export function PageView({
   changedByLatestStep,
   tool,
   textStyle,
+  shapeColor,
   incoming,
   onIncomingTaken,
   onNotice,
@@ -239,12 +301,15 @@ export function PageView({
   const [draft, setDraft] = useState<NewText | null>(null);
   const [pending, setPending] = useState<PendingText[]>([]);
   const [moving, setMoving] = useState<Moving | null>(null);
-  const [selectedImage, setSelectedImage] = useState<number | null>(null);
-  const [imageDrag, setImageDrag] = useState<ImageDrag | null>(null);
+  const [selectedItem, setSelectedItem] = useState<number | null>(null);
+  const [itemDrag, setItemDrag] = useState<ItemDrag | null>(null);
   const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
+  // A whiteout or a highlight being drawn, and the shapes that have been drawn and are being added to the PDF.
+  const [drawing, setDrawing] = useState<NewShape | null>(null);
+  const [pendingShapes, setPendingShapes] = useState<NewShape[]>([]);
   const refocus = useRef<MovedLine | null>(null);
   // The image to put the keyboard on once the page shows it, and the last incoming image taken in hand.
-  const focusImage = useRef<number | null>(null);
+  const focusItem = useRef<number | null>(null);
   const takenIncoming = useRef(0);
   // Whether a line was being edited when the pointer was last pressed on the page.
   const pressedWhileEditing = useRef(false);
@@ -289,10 +354,10 @@ export function PageView({
         setFailed(false);
         // A line being edited belongs to the page as it was, so the field is closed.
         setEditing(null);
-        // So does the choice of image: after an undo the same number may be another image.
-        setSelectedImage(null);
+        // So does the choice of image or shape: after an undo the same number may be another one.
+        setSelectedItem(null);
         if (previous && changedByLatestStep && container.current) {
-          const changed = findChangedRun(previous, loaded) ?? findChangedImage(previous, loaded);
+          const changed = findChangedRun(previous, loaded) ?? findChangedItem(previous, loaded);
           if (changed) scrollToRun(container.current, changed);
         }
       })
@@ -329,18 +394,18 @@ export function PageView({
 
   // An image that has just been added gets the keyboard, so that Delete and the arrow keys work on it at once.
   useEffect(() => {
-    const id = focusImage.current;
+    const id = focusItem.current;
     if (id === null || !snapshot) return;
-    focusImage.current = null;
-    container.current?.querySelector<HTMLElement>(`[data-image="${id}"]`)?.focus({ preventScroll: true });
+    focusItem.current = null;
+    container.current?.querySelector<HTMLElement>(`[data-item="${id}"]`)?.focus({ preventScroll: true });
   }, [snapshot]);
 
-  // A press anywhere but on the chosen image, or its handles, lets go of it. So does the keyboard moving on.
+  // A press anywhere but on the chosen image or shape, or its handles, lets go of it. So does the keyboard moving on.
   useEffect(() => {
-    if (selectedImage === null) return;
+    if (selectedItem === null) return;
     const letGoElsewhere = ({ target }: Event) => {
-      const onImage = target instanceof Element && container.current?.contains(target) && target.closest('[data-image-ui]');
-      if (!onImage) setSelectedImage(null);
+      const onItem = target instanceof Element && container.current?.contains(target) && target.closest('[data-item-ui]');
+      if (!onItem) setSelectedItem(null);
     };
     window.addEventListener('pointerdown', letGoElsewhere, true);
     window.addEventListener('focusin', letGoElsewhere, true);
@@ -348,7 +413,7 @@ export function PageView({
       window.removeEventListener('pointerdown', letGoElsewhere, true);
       window.removeEventListener('focusin', letGoElsewhere, true);
     };
-  }, [selectedImage]);
+  }, [selectedItem]);
 
   const startEditing = (run: RunView) => {
     if (busy) return;
@@ -382,6 +447,7 @@ export function PageView({
   };
 
   const adding = tool === 'add-text';
+  const shapeTool = isShapeTool(tool) ? tool : null;
 
   /** Keeps a dragged line on its page. Distances are in CSS pixels. */
   const withinPage = (run: RunView, dx: number, dy: number) => ({
@@ -414,15 +480,16 @@ export function PageView({
     }
   };
 
-  // A line or an image can be dragged when nothing else is going on, and the page on screen is the one at this zoom.
+  // A line, an image or a shape can be dragged when nothing else is going on, and the page on screen is the one at this zoom.
   const idle =
     !busy &&
     !editing &&
     !draft &&
     pending.length === 0 &&
     !moving &&
-    !imageDrag &&
+    !itemDrag &&
     pendingImages.length === 0 &&
+    pendingShapes.length === 0 &&
     snapshotZoom === zoom;
   const canMove = (run: RunView) => run.movable && idle;
 
@@ -461,103 +528,101 @@ export function PageView({
 
   const pageBox = { width: cssWidth, height: cssHeight };
 
-  /** Makes an image fill another box of the page, in the PDF. `from` is the page the image was read from. */
-  const changeImage = async (from: PageSnapshot, image: ImageView, to: Box, dragged: boolean) => {
-    if (sameBox(to, image)) {
-      setImageDrag(null);
+  /** Makes an image or a shape fill another box of the page, in the PDF. `from` is the page it was read from. */
+  const changeItem = async (from: PageSnapshot, item: ItemView, to: Box, dragged: boolean) => {
+    if (sameBox(to, item)) {
+      setItemDrag(null);
       return;
     }
-    // After a drag the image stays where it was dropped while the PDF catches up.
-    if (dragged) setImageDrag({ image, to, dropped: true });
+    // After a drag it stays where it was dropped while the PDF catches up.
+    if (dragged) setItemDrag({ item, to, dropped: true });
     setBusy(true);
     onNotice(null);
     try {
-      const rect = { x: to.x / zoom, y: to.y / zoom, width: to.width / zoom, height: to.height / zoom };
-      const result = await client.moveImage(pageIndex, image.id, from.revision, rect, zoom, pixelRatio);
+      const result = await client.moveItem(pageIndex, item.id, from.revision, scaled(to, 1 / zoom), zoom, pixelRatio);
       show(result.snapshot, zoom);
       onEdited(result.history);
     } catch (error) {
-      onNotice({ kind: 'error', text: describeImageError(error) });
+      onNotice({ kind: 'error', text: describeItemError(error, ITEM_NAMES[item.kind]) });
       onOutOfDate();
     } finally {
       setBusy(false);
-      setImageDrag(null);
+      setItemDrag(null);
     }
   };
 
-  const startMovingImage = (image: ImageView, event: ReactPointerEvent) => {
+  const startMovingItem = (item: ItemView, event: ReactPointerEvent) => {
     if (event.button !== 0 || !snapshot) return;
-    // A finger on an image scrolls the page, until the image has been chosen with a tap.
-    if (event.pointerType === 'touch' && selectedImage !== image.id) return;
-    setSelectedImage(image.id);
+    // A finger on an image or a shape scrolls the page, until it has been chosen with a tap.
+    if (event.pointerType === 'touch' && selectedItem !== item.id) return;
+    setSelectedItem(item.id);
     if (!idle) return;
     const from = snapshot;
-    const box = boxOf(image);
+    const box = boxOf(item);
     trackDrag(event, {
-      onMove: (dx, dy) => setImageDrag({ image, to: moveWithin(box, dx, dy, pageBox), dropped: false }),
-      onDrop: (dx, dy) => void changeImage(from, image, moveWithin(box, dx, dy, pageBox), true),
-      onCancel: () => setImageDrag(null),
+      onMove: (dx, dy) => setItemDrag({ item, to: moveWithin(box, dx, dy, pageBox), dropped: false }),
+      onDrop: (dx, dy) => void changeItem(from, item, moveWithin(box, dx, dy, pageBox), true),
+      onCancel: () => setItemDrag(null),
     });
   };
 
-  const startResizingImage = (image: ImageView, corner: Corner, event: ReactPointerEvent) => {
+  const startResizingItem = (item: ItemView, corner: Corner, event: ReactPointerEvent) => {
     if (event.button !== 0 || !snapshot || !idle) return;
     const from = snapshot;
-    const box = boxOf(image);
-    const resized = (dx: number, dy: number) => resizeFromCorner(box, corner, dx, dy, pageBox, MIN_SIDE);
+    const box = boxOf(item);
+    // A whiteout or a highlight is stretched to any proportions. An image, a tick and a cross keep theirs.
+    const resized = (dx: number, dy: number) =>
+      isBox(item.kind)
+        ? resizeFreely(box, corner, dx, dy, pageBox, MIN_DRAWN_SIDE * zoom)
+        : resizeFromCorner(box, corner, dx, dy, pageBox, item.kind === 'image' ? MIN_SIDE : MIN_STAMP_SIDE * zoom);
     trackDrag(event, {
-      onMove: (dx, dy) => setImageDrag({ image, to: resized(dx, dy), dropped: false }),
-      onDrop: (dx, dy) => void changeImage(from, image, resized(dx, dy), true),
-      onCancel: () => setImageDrag(null),
+      onMove: (dx, dy) => setItemDrag({ item, to: resized(dx, dy), dropped: false }),
+      onDrop: (dx, dy) => void changeItem(from, item, resized(dx, dy), true),
+      onCancel: () => setItemDrag(null),
     });
   };
 
-  const removeImage = async (image: ImageView) => {
+  const removeItem = async (item: ItemView) => {
     if (!snapshot || !idle) return;
     setBusy(true);
     onNotice(null);
     try {
-      const result = await client.removeImage(pageIndex, image.id, snapshot.revision, zoom, pixelRatio);
+      const result = await client.removeItem(pageIndex, item.id, snapshot.revision, zoom, pixelRatio);
       show(result.snapshot, zoom);
       onEdited(result.history);
-      setSelectedImage(null);
+      setSelectedItem(null);
     } catch (error) {
-      onNotice({ kind: 'error', text: describeImageError(error) });
+      onNotice({ kind: 'error', text: describeItemError(error, ITEM_NAMES[item.kind]) });
       onOutOfDate();
     } finally {
       setBusy(false);
     }
   };
 
-  /** The arrow keys move the image in hand a step at a time, Delete removes it, and Esc lets go of it. */
-  const handleImageKeyDown = (image: ImageView, event: KeyboardEvent<HTMLElement>) => {
+  /** The arrow keys move the image or shape in hand a step at a time, Delete removes it, and Esc lets go of it. */
+  const handleItemKeyDown = (item: ItemView, event: KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Escape') {
-      setSelectedImage(null);
+      setSelectedItem(null);
       event.currentTarget.blur();
       return;
     }
     if (!snapshot || !idle) return;
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
-      void removeImage(image);
+      void removeItem(item);
       return;
     }
     const arrow = ARROWS[event.key];
     if (!arrow) return;
     event.preventDefault();
     const step = (event.shiftKey ? KEY_STEP_LARGE : KEY_STEP) * zoom;
-    void changeImage(snapshot, image, moveWithin(boxOf(image), arrow[0] * step, arrow[1] * step, pageBox), false);
+    void changeItem(snapshot, item, moveWithin(boxOf(item), arrow[0] * step, arrow[1] * step, pageBox), false);
   };
 
   /** Puts a new image on the page: at its own size if there is room, around the spot asked for. */
   const addImage = async ({ id, image, centre }: IncomingImage) => {
-    // The images already here are measured as shown, and the new one in PDF points.
-    const others = (snapshot?.images ?? []).map((other) => ({
-      x: other.x / snapshotZoom,
-      y: other.y / snapshotZoom,
-      width: other.width / snapshotZoom,
-      height: other.height / snapshotZoom,
-    }));
+    // What is already here is measured as shown, and the new image in PDF points.
+    const others = (snapshot?.items ?? []).map((other) => scaled(boxOf(other), 1 / snapshotZoom));
     const box = clearOf(placeOnPage(image, size, centre), others, size);
     setPendingImages((current) => [...current, { id, url: image.url, box }]);
     onNotice(null);
@@ -566,11 +631,11 @@ export function PageView({
       show(result.snapshot, zoom);
       onEdited(result.history);
       // The newest image is drawn last, and is left chosen, ready to be dragged into place.
-      const added = result.snapshot.images.length - 1;
-      setSelectedImage(added);
-      focusImage.current = added;
+      const added = result.snapshot.items.length - 1;
+      setSelectedItem(added);
+      focusItem.current = added;
     } catch (error) {
-      onNotice({ kind: 'error', text: describeAddImageError(error) });
+      onNotice({ kind: 'error', text: describeAddItemError(error) });
       onOutOfDate();
     } finally {
       setPendingImages((current) => current.filter((other) => other.id !== id));
@@ -589,6 +654,71 @@ export function PageView({
     onIncomingTaken();
     void addIncoming.current(incoming);
   }, [incoming, onIncomingTaken]);
+
+  /** Puts a shape on the page, in the PDF. `box` is in PDF points. Several can be on their way at once. */
+  const addShape = async (kind: ShapeKind, color: string, box: Box) => {
+    const id = nextNewShapeId++;
+    setPendingShapes((current) => [...current, { id, kind, color, box }]);
+    onNotice(null);
+    try {
+      const result = await client.addShape(pageIndex, kind, color, box, zoom, pixelRatio);
+      show(result.snapshot, zoom);
+      onEdited(result.history);
+      if (kind === 'whiteout' && !saidWhiteoutOnlyHides) {
+        saidWhiteoutOnlyHides = true;
+        onNotice({ kind: 'info', text: WHITEOUT_ONLY_HIDES });
+      }
+    } catch (error) {
+      onNotice({ kind: 'error', text: describeAddItemError(error) });
+      onOutOfDate();
+    } finally {
+      setPendingShapes((current) => current.filter((other) => other.id !== id));
+    }
+  };
+
+  /** Where on the page a press or a click fell, in PDF points from the page's top-left corner. */
+  const pointOnPage = (event: { clientX: number; clientY: number; currentTarget: Element }) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    return { x: (event.clientX - box.left) / zoom, y: (event.clientY - box.top) / zoom };
+  };
+
+  /** With the whiteout or the highlighter in hand, a drag across the page draws a box of it. */
+  const startDrawing = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !snapshot || snapshot.locked || !shapeTool || !isBox(shapeTool)) return;
+    const kind = shapeTool;
+    const id = nextNewShapeId++;
+    const from = pointOnPage(event);
+    const drawn = (dx: number, dy: number): NewShape => {
+      const box = boxBetween(from, { x: from.x + dx / zoom, y: from.y + dy / zoom }, size, MIN_DRAWN_SIDE);
+      // A whiteout is the colour of the paper it is laid on.
+      const color = kind === 'whiteout' ? samplePaper(canvas.current, box, size.width) : shapeColor;
+      return { id, kind, color, box };
+    };
+    trackDrag(event, {
+      onMove: (dx, dy) => setDrawing(drawn(dx, dy)),
+      onDrop: (dx, dy) => {
+        setDrawing(null);
+        const shape = drawn(dx, dy);
+        void addShape(shape.kind, shape.color, shape.box);
+      },
+      onCancel: () => setDrawing(null),
+    });
+  };
+
+  /** A click puts down a tick or a cross, centred where it fell. With the other two it only says how they are used. */
+  const handleDrawClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!snapshot || !shapeTool) return;
+    if (snapshot.locked) {
+      onNotice({ kind: 'error', text: PAGE_LOCKED_FOR_ADDING });
+      return;
+    }
+    if (!isStroked(shapeTool)) {
+      onNotice({ kind: 'info', text: DRAG_TO_DRAW[shapeTool] });
+      return;
+    }
+    const side = { width: STAMP_SIDE, height: STAMP_SIDE };
+    void addShape(shapeTool, shapeColor, placeOnPage(side, size, pointOnPage(event)));
+  };
 
   /** Drags the text being typed to another place, by the handle beside it. */
   const startMovingDraft = (event: ReactPointerEvent) => {
@@ -646,12 +776,12 @@ export function PageView({
   }, [adding]);
 
   /**
-   * Which layer a line or an image is on: a line that an image is drawn over
-   * lies under that image for the pointer too, and a line written across an
-   * image lies over it. A page with no images has only the one layer.
+   * Which layer a line, an image or a shape is on: a line that an image is
+   * drawn over lies under that image for the pointer too, and a line written
+   * across an image lies over it. A page with nothing added has only the one layer.
    */
   const layerOf = (order: number): number =>
-    (snapshot?.images.filter((image) => image.order < order).length ?? 0) * 2;
+    (snapshot?.items.filter((item) => item.order < order).length ?? 0) * 2;
 
   const handlePageClick = (event: MouseEvent<HTMLDivElement>) => {
     if (!adding || !snapshot) return;
@@ -678,7 +808,9 @@ export function PageView({
     <div
       ref={container}
       id={pageElementId(pageIndex)}
-      className={['page', adding && 'is-adding', (moving || imageDrag) && 'is-moving'].filter(Boolean).join(' ')}
+      className={['page', adding && 'is-adding', shapeTool && 'is-drawing', (moving || itemDrag) && 'is-moving']
+        .filter(Boolean)
+        .join(' ')}
       style={{ width: cssWidth, height: cssHeight }}
       aria-label={`Page ${pageIndex + 1} of ${pageCount}`}
       role="group"
@@ -716,7 +848,7 @@ export function PageView({
                   <span
                     className="grip run-grip"
                     style={{ left: run.x - GRIP_SIZE - GRIP_GAP, top: run.y + run.height / 2 }}
-                    title="Drag to move"
+                    {...tip('Drag to move')}
                     aria-hidden="true"
                     // Keeps the press from selecting anything or taking the keyboard away.
                     onMouseDown={(event) => event.preventDefault()}
@@ -740,46 +872,59 @@ export function PageView({
             ),
           )}
           {!snapshot.locked &&
-            snapshot.images.map((image) => {
-              // While text is being added a click on an image writes over it, so none is shown as chosen.
-              const selected = !adding && selectedImage === image.id;
-              const dragged = imageDrag?.image.id === image.id;
-              const box = boxOf(image);
+            snapshot.items.map((item) => {
+              // Only the tool that edits and moves takes hold of an item, so with any other none is shown as chosen.
+              const selected = tool === 'edit-text' && selectedItem === item.id;
+              const dragged = itemDrag?.item.id === item.id;
+              const box = boxOf(item);
+              const small = Math.min(box.width, box.height) < SMALL_ITEM_SIDE;
+              const name = ITEM_NAMES[item.kind];
+              // Counted among its own kind: the second tick on a page is "Tick 2".
+              const number = snapshot.items.filter((other) => other.kind === item.kind && other.id <= item.id).length;
               return (
-                <Fragment key={`image-${image.id}`}>
+                <Fragment key={`item-${item.id}`}>
                   <div
-                    className={['image', selected && 'is-selected', dragged && 'is-dragged'].filter(Boolean).join(' ')}
-                    style={{ ...toStyle(box), zIndex: layerOf(image.order) + 1 }}
+                    className={['item', selected && 'is-selected', dragged && 'is-dragged', small && 'is-small']
+                      .filter(Boolean)
+                      .join(' ')}
+                    style={{ ...toStyle(box), zIndex: layerOf(item.order) + 1 }}
                     role="button"
                     tabIndex={0}
-                    data-image={image.id}
-                    data-image-ui=""
-                    aria-label={`Image ${image.id + 1} on this page. Drag it to move it.`}
+                    data-item={item.id}
+                    data-kind={item.kind}
+                    data-item-ui=""
+                    aria-label={`${capitalised(name)} ${number} on this page. Drag it to move it.`}
                     aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Delete"
-                    onPointerDown={(event) => startMovingImage(image, event)}
-                    onClick={() => setSelectedImage(image.id)}
-                    onFocus={() => setSelectedImage(image.id)}
-                    onKeyDown={(event) => handleImageKeyDown(image, event)}
+                    onPointerDown={(event) => startMovingItem(item, event)}
+                    onClick={() => setSelectedItem(item.id)}
+                    onFocus={() => setSelectedItem(item.id)}
+                    onKeyDown={(event) => handleItemKeyDown(item, event)}
                   />
-                  {selected && !imageDrag && (
-                    <div className="image-controls" style={toStyle(box)} data-image-ui="">
+                  {selected && !itemDrag && (
+                    <div
+                      className={small ? 'item-controls is-small' : 'item-controls'}
+                      style={toStyle(box)}
+                      data-item-ui=""
+                    >
                       {CORNERS.map((corner) => (
                         <span
                           key={corner}
-                          className={`image-handle is-${corner}`}
+                          className={`item-handle is-${corner}`}
                           aria-hidden="true"
-                          // Keeps the press from taking the keyboard away from the image.
+                          // Keeps the press from taking the keyboard away from the item.
                           onMouseDown={(event) => event.preventDefault()}
-                          onPointerDown={(event) => startResizingImage(image, corner, event)}
+                          onPointerDown={(event) => startResizingItem(item, corner, event)}
                         />
                       ))}
                       <button
                         type="button"
-                        className={image.y < REMOVE_BUTTON_ROOM ? 'image-remove is-below' : 'image-remove'}
-                        aria-label="Remove image"
-                        title="Remove image (Delete)"
+                        className={item.y < REMOVE_BUTTON_ROOM ? 'item-remove is-below' : 'item-remove'}
+                        aria-label={`Remove ${name}`}
+                        {...tip(`Remove ${name} (Delete)`)}
+                        // On the far side of the button from the item, so the tip does not lie on what is to be removed.
+                        data-tip-side={item.y < REMOVE_BUTTON_ROOM ? undefined : 'above'}
                         disabled={busy}
-                        onClick={() => void removeImage(image)}
+                        onClick={() => void removeItem(item)}
                       >
                         <TrashIcon size={16} weight="bold" aria-hidden="true" />
                       </button>
@@ -788,13 +933,13 @@ export function PageView({
                 </Fragment>
               );
             })}
-          {imageDrag && (
-            <ImageGhost
-              key={`${snapshot.revision}-image-${imageDrag.image.id}`}
+          {itemDrag && (
+            <ItemGhost
+              key={`${snapshot.revision}-item-${itemDrag.item.id}`}
               page={canvas}
-              from={boxOf(imageDrag.image)}
-              to={imageDrag.to}
-              dropped={imageDrag.dropped}
+              from={boxOf(itemDrag.item)}
+              to={itemDrag.to}
+              dropped={itemDrag.dropped}
             />
           )}
           {moving && <RunGhost key={`${snapshot.revision}-${moving.run.id}`} page={canvas} {...moving} />}
@@ -815,19 +960,22 @@ export function PageView({
         </div>
       )}
       {pendingImages.map((added) => (
-        <img
-          key={added.id}
-          className="image-pending"
-          src={added.url}
-          alt=""
-          style={toStyle({
-            x: added.box.x * zoom,
-            y: added.box.y * zoom,
-            width: added.box.width * zoom,
-            height: added.box.height * zoom,
-          })}
-        />
+        <img key={added.id} className="image-pending" src={added.url} alt="" style={toStyle(scaled(added.box, zoom))} />
       ))}
+      {pendingShapes.map((added) => (
+        <ShapePreview key={added.id} kind={added.kind} color={added.color} box={scaled(added.box, zoom)} pending />
+      ))}
+      {drawing && <ShapePreview kind={drawing.kind} color={drawing.color} box={scaled(drawing.box, zoom)} />}
+      {/* With a shape tool in hand the whole page is for drawing on: nothing under this takes the pointer. */}
+      {shapeTool && snapshot && (
+        <div
+          className={`draw-layer is-${shapeTool}`}
+          // Keeps the drag from selecting text elsewhere on the screen.
+          onMouseDown={(event) => event.preventDefault()}
+          onPointerDown={startDrawing}
+          onClick={handleDrawClick}
+        />
+      )}
       {pending.map((added) => (
         <NewTextEditor
           key={added.id}

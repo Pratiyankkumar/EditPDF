@@ -3,14 +3,15 @@ import { createPortal } from 'react-dom';
 import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react';
 import { findFamily, FONT_FAMILIES, type FontKind } from '../pdf/catalogue.ts';
 import { loadWebFont, useWebFont, webFontFamily } from '../webFonts.ts';
+import { tip } from './tip.ts';
 
 interface Props {
   /** The family in use. */
   value: string;
   /** True when the font cannot be changed just now. */
   disabled?: boolean;
-  /** What the button says of itself when the pointer rests on it. */
-  title?: string;
+  /** What the button says of itself when the pointer rests on it, or null for nothing. */
+  tip?: string | null;
   onChange(familyId: string): void;
 }
 
@@ -34,7 +35,7 @@ function loadAll(): Promise<unknown> {
 }
 
 /** A menu of the fonts new text can be written in, each named in its own letters. */
-export function FontPicker({ value, disabled = false, title = 'Font', onChange }: Props) {
+export function FontPicker({ value, disabled = false, tip: tipText = 'Font', onChange }: Props) {
   const [open, setOpen] = useState(false);
   // The font the arrow keys or the pointer are on, which Enter would choose.
   const [active, setActive] = useState(value);
@@ -153,7 +154,8 @@ export function FontPicker({ value, disabled = false, title = 'Font', onChange }
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={`Font: ${current?.name ?? value}`}
-        title={title}
+        // With the menu open, the tip would lie on top of it.
+        {...(tipText && !open ? tip(tipText) : null)}
         disabled={disabled}
         onPointerEnter={() => void loadAll()}
         onFocus={() => void loadAll()}

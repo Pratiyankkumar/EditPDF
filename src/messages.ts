@@ -91,22 +91,33 @@ export const IMAGE_UNREADABLE = 'That file could not be read as an image. PNG, J
 /** Shown when a picture is dropped before any PDF is open. */
 export const IMAGE_NEEDS_DOCUMENT = 'Open a PDF first, then add the image to it.';
 
-/** Wording for a failure to add a picture. */
-export function describeAddImageError(error: unknown): string {
+/** Wording for a failure to add an image or a shape. */
+export function describeAddItemError(error: unknown): string {
   if (error instanceof PdfError && error.code === 'page-damage') return PAGE_LOCKED_FOR_ADDING;
   return describeError(error);
 }
 
-/** Wording for a failure to move, resize or remove a picture. */
-export function describeImageError(error: unknown): string {
+/** Wording for a failure to move, resize or remove an image or a shape. `name` is what it is called: "image", "tick". */
+export function describeItemError(error: unknown, name: string): string {
   if (error instanceof PdfError && error.code === 'stale-page') {
-    return 'That image changed before this could be done. Try again.';
+    return `That ${name} changed before this could be done. Try again.`;
   }
   if (error instanceof PdfError && error.code === 'page-damage') {
     return (
-      'That image was left as it was, because saving the change would have altered other parts of this page. ' +
+      `That ${name} was left as it was, because saving the change would have altered other parts of this page. ` +
       'This editor cannot change this page safely yet, so it is now locked.'
     );
   }
   return describeError(error);
 }
+
+/** Shown the first time something is covered with whiteout. */
+export const WHITEOUT_ONLY_HIDES =
+  'Whiteout covers what is under it, but does not delete it. The covered text is still in the file, ' +
+  'where it can be searched for and copied. Do not use it to hide private details.';
+
+/** Shown when the page is clicked with a tool that is used by dragging. */
+export const DRAG_TO_DRAW: Record<'whiteout' | 'highlight', string> = {
+  whiteout: 'Drag across the part of the page you want to cover.',
+  highlight: 'Drag across the part of the page you want to highlight.',
+};

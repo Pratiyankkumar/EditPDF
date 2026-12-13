@@ -11,7 +11,7 @@ export interface Size {
   height: number;
 }
 
-/** A corner of a picture, named by compass point: north is the top of the page. */
+/** A corner of a box, named by compass point: north is the top of the page. */
 export type Corner = 'nw' | 'ne' | 'sw' | 'se';
 
 export const CORNERS: readonly Corner[] = ['nw', 'ne', 'sw', 'se'];
@@ -97,4 +97,47 @@ export function clearOf(box: Box, others: readonly Box[], page: Size): Box {
     placed = next;
   }
   return placed;
+}
+
+/**
+ * Resizes a box by dragging one of its corners a distance, to any
+ * proportions. The opposite corner stays where it is. No side gets shorter
+ * than `minSide`, and the box never leaves its page.
+ */
+export function resizeFreely(box: Box, corner: Corner, dx: number, dy: number, page: Size, minSide: number): Box {
+  const east = corner.endsWith('e');
+  const south = corner.startsWith('s');
+  // The corner that stays put.
+  const anchorX = east ? box.x : box.x + box.width;
+  const anchorY = south ? box.y : box.y + box.height;
+
+  // Staying on the page matters more than the least size.
+  const side = (wanted: number, room: number) => Math.min(Math.max(wanted, minSide), room);
+  const width = side(box.width + (east ? dx : -dx), east ? page.width - anchorX : anchorX);
+  const height = side(box.height + (south ? dy : -dy), south ? page.height - anchorY : anchorY);
+  return { x: east ? anchorX : anchorX - width, y: south ? anchorY : anchorY - height, width, height };
+}
+
+/**
+ * The box drawn by dragging from one point of a page to another, in either
+ * direction. The part of it that falls off the page is cut away. A drag too
+ * straight to make a box of `minSide` is widened evenly about its own line.
+ */
+export function boxBetween(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  page: Size,
+  minSide: number,
+): Box {
+  const span = (a: number, b: number, limit: number) => {
+    const low = Math.min(Math.max(Math.min(a, b), 0), limit);
+    const high = Math.min(Math.max(Math.max(a, b), 0), limit);
+    if (high - low >= minSide) return { start: low, length: high - low };
+    const length = Math.min(minSide, limit);
+    const start = (low + high) / 2 - length / 2;
+    return { start: Math.min(Math.max(start, 0), limit - length), length };
+  };
+  const across = span(from.x, to.x, page.width);
+  const down = span(from.y, to.y, page.height);
+  return { x: across.start, y: down.start, width: across.length, height: down.length };
 }

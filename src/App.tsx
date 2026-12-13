@@ -4,11 +4,13 @@ import { EmptyState } from './components/EmptyState.tsx';
 import { pageElementId } from './components/pageElement.ts';
 import { PageView } from './components/PageView.tsx';
 import { SignatureDialog } from './components/SignatureDialog.tsx';
+import { Tips } from './components/Tips.tsx';
 import { Toolbar } from './components/Toolbar.tsx';
 import { IMAGE_FILE_TYPES, isImageFile, prepareImage, type IncomingImage, type PreparedImage } from './imageFiles.ts';
 import { describeError, IMAGE_NEEDS_DOCUMENT, IMAGE_UNREADABLE, type Notice } from './messages.ts';
 import { PdfClient } from './pdf/client.ts';
 import type { HistoryState, PageSize, TextStyle } from './pdf/protocol.ts';
+import { DEFAULT_HIGHLIGHT_COLOR } from './shapeTools.ts';
 import { toPreparedImage, type Signature } from './signatureImage.ts';
 import { DEFAULT_TEXT_STYLE, type Tool } from './textTools.ts';
 import { loadWebFont } from './webFonts.ts';
@@ -142,6 +144,7 @@ export default function App() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [tool, setTool] = useState<Tool>('edit-text');
   const [textStyle, setTextStyle] = useState<TextStyle>(DEFAULT_TEXT_STYLE);
+  const [highlightColor, setHighlightColor] = useState(DEFAULT_HIGHLIGHT_COLOR);
 
   const open = useCallback(
     async (name: string, readBytes: () => Promise<ArrayBuffer>) => {
@@ -313,15 +316,17 @@ export default function App() {
     if (addingText) loadWebFont(textStyle.fontId, textStyle.bold, textStyle.italic).catch(() => undefined);
   }, [addingText, textStyle.fontId, textStyle.bold, textStyle.italic]);
 
-  // Esc puts the Add text tool away. While text is being typed, Esc belongs to its field instead.
+  // Esc puts away any tool that adds to the page. While text is being typed, Esc belongs to its field instead,
+  // and an Esc that something else has already used, as to give up a drag, is spent.
+  const toolInHand = hasDocument && tool !== 'edit-text';
   useEffect(() => {
-    if (!addingText) return;
+    if (!toolInHand) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !isTyping(event.target)) setTool('edit-text');
+      if (event.key === 'Escape' && !event.defaultPrevented && !isTyping(event.target)) setTool('edit-text');
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [addingText]);
+  }, [toolInHand]);
 
   // Dropping a PDF anywhere on the window opens it, and dropping an image on a page adds it there.
   useEffect(() => {
@@ -414,10 +419,12 @@ export default function App() {
             saving={saving}
             tool={tool}
             textStyle={textStyle}
+            highlightColor={highlightColor}
             onTool={setTool}
             onAddImage={chooseImage}
             onSign={() => setSigning(true)}
             onTextStyle={(change) => setTextStyle((current) => ({ ...current, ...change }))}
+            onHighlightColor={setHighlightColor}
             onUndo={() => void stepHistory('undo')}
             onRedo={() => void stepHistory('redo')}
             onZoom={setZoom}
@@ -439,6 +446,8 @@ export default function App() {
                 changedByLatestStep={step.pageIndex === pageIndex}
                 tool={tool}
                 textStyle={textStyle}
+                // Ticks and crosses are in the colour chosen for new text. The highlighter has its own.
+                shapeColor={tool === 'highlight' ? highlightColor : textStyle.color}
                 incoming={incoming?.pageIndex === pageIndex ? incoming : null}
                 onIncomingTaken={clearIncoming}
                 onNotice={setNotice}
@@ -451,6 +460,8 @@ export default function App() {
       ) : (
         <EmptyState busy={opening} onChooseFile={chooseFile} onOpenSample={openSample} />
       )}
+
+      <Tips />
 
       {notice && (
         <div className={`notice is-${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
