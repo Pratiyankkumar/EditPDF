@@ -6,6 +6,7 @@ import {
   DownloadSimpleIcon,
   FolderOpenIcon,
   ImageIcon,
+  SignatureIcon,
 } from '@phosphor-icons/react';
 import { HOME_URL } from '../links.ts';
 import type { HistoryState, TextStyle } from '../pdf/protocol.ts';
@@ -31,6 +32,8 @@ interface Props {
   onTool(tool: Tool): void;
   /** Called to choose an image file to put on a page. */
   onAddImage(): void;
+  /** Called to make a signature and put it on a page. */
+  onSign(): void;
   onTextStyle(change: Partial<TextStyle>): void;
   onUndo(): void;
   onRedo(): void;
@@ -54,8 +57,8 @@ const HINTS: Record<Tool, string> = {
  * The bar above an open document, in two rows. The first is about the
  * document: which file it is, and getting it in and out. The second holds
  * everything that works on the pages, in groups, and every group is always
- * there: undo and redo, how large the pages are shown, the tools, and how
- * new text looks.
+ * there: undo and redo, how large the pages are shown, the tools and what
+ * can be added in one go (an image, a signature), and how new text looks.
  */
 export function Toolbar({
   fileName,
@@ -68,6 +71,7 @@ export function Toolbar({
   textStyle,
   onTool,
   onAddImage,
+  onSign,
   onTextStyle,
   onUndo,
   onRedo,
@@ -166,7 +170,7 @@ export function Toolbar({
           <ToolSwitch tool={tool} onTool={onTool} />
           <button
             type="button"
-            className="button is-quiet has-icon toolbar-image"
+            className="button is-quiet has-icon toolbar-insert"
             onClick={onAddImage}
             disabled={opening}
             // The label is hidden on a narrow screen, so the name is given here too.
@@ -174,7 +178,19 @@ export function Toolbar({
             title="Add an image from this device. You can also drop one on a page."
           >
             <ImageIcon size={18} weight="bold" aria-hidden="true" />
-            <span className="button-label">Add image</span>
+            <span className="button-label">Image</span>
+          </button>
+          <button
+            type="button"
+            className="button is-quiet has-icon toolbar-insert"
+            onClick={onSign}
+            disabled={opening}
+            aria-label="Sign"
+            aria-haspopup="dialog"
+            title="Draw or type your signature and put it on a page"
+          >
+            <SignatureIcon size={18} weight="bold" aria-hidden="true" />
+            <span className="button-label">Sign</span>
           </button>
         </div>
         <span className="toolbar-divider" aria-hidden="true" />

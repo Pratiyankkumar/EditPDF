@@ -1028,6 +1028,175 @@
   pointer-events: none;
 }
 
+/* A window over the editor, for a job with steps of its own. The page behind it is dimmed and out of reach. */
+.dialog {
+  width: min(560px, calc(100vw - 2 * var(--spacing-200)));
+  max-height: calc(100dvh - 2 * var(--spacing-200));
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: 0 24px 64px rgba(16, 24, 40, 0.28);
+  color: var(--color-text);
+}
+
+.dialog::backdrop {
+  background: rgba(16, 24, 40, 0.45);
+}
+
+/* The padding is on this, not the window, so that a press on the window itself is a press outside its contents. */
+.dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-200);
+  padding: var(--spacing-300);
+}
+
+.dialog-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.dialog-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-100) var(--spacing-200);
+}
+
+.dialog-note {
+  flex: 1 1 200px;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--spacing-75);
+  margin-left: auto;
+}
+
+/* Signing */
+
+.signature-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-200);
+}
+
+/* Where a signature is drawn, or a typed one is shown: a sheet with a line to sign on. */
+.signature-pad {
+  position: relative;
+  height: 200px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.signature-pad canvas {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  /* A finger on the pad draws, and does not scroll or zoom the page. */
+  touch-action: none;
+}
+
+.signature-pad.is-typed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--spacing-300) var(--spacing-400);
+}
+
+.signature-pad.is-typed img {
+  position: relative;
+  z-index: 1;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.signature-line {
+  position: absolute;
+  right: var(--spacing-300);
+  bottom: 52px;
+  left: var(--spacing-300);
+  border-bottom: 1px dashed var(--color-border);
+  pointer-events: none;
+}
+
+.signature-prompt {
+  position: absolute;
+  right: 0;
+  bottom: 60px;
+  left: 0;
+  color: #9aa1ab;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+}
+
+.signature-pad-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-50);
+  /* Drawn close under the pad they act on. */
+  margin-top: calc(-1 * var(--spacing-100));
+}
+
+.signature-pad-actions .button {
+  height: 32px;
+  padding: 0 var(--spacing-100);
+}
+
+.signature-name {
+  width: 100%;
+  height: 40px;
+  font-size: 16px;
+  cursor: text;
+}
+
+/* The signature made last, as a button that puts it on the page again. */
+.signature-last {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-200);
+  padding: var(--spacing-75) var(--spacing-200);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-subtle);
+  color: var(--color-text);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.signature-last:hover {
+  border-color: #b4bac3;
+  background: #f1f3f6;
+}
+
+.signature-last:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.signature-last img {
+  flex-shrink: 0;
+  max-width: 120px;
+  height: 36px;
+  object-fit: contain;
+}
+
 /* Messages */
 
 .notice {
@@ -1116,22 +1285,28 @@
   }
 }
 
-@media (max-width: 1200px) {
-  .tool-label,
-  .toolbar-image .button-label {
+@media (max-width: 1250px) {
+  .toolbar-bar .tool-label,
+  .toolbar-insert .button-label {
     display: none;
   }
 
-  .tool {
+  .toolbar-bar .tool {
     width: 40px;
     justify-content: center;
     padding: 0;
   }
 
-  .toolbar-image {
+  .toolbar-insert {
     width: 36px;
     justify-content: center;
     padding: 0;
+  }
+}
+
+@media (max-width: 1000px) {
+  .font-picker-button {
+    width: 150px;
   }
 }
 
@@ -1151,10 +1326,6 @@
     width: 24px;
     justify-content: center;
     padding: 0;
-  }
-
-  .font-picker-button {
-    width: 150px;
   }
 }
 

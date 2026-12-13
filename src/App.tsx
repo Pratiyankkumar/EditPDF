@@ -3,11 +3,13 @@ import './App.css';
 import { EmptyState } from './components/EmptyState.tsx';
 import { pageElementId } from './components/pageElement.ts';
 import { PageView } from './components/PageView.tsx';
+import { SignatureDialog } from './components/SignatureDialog.tsx';
 import { Toolbar } from './components/Toolbar.tsx';
 import { IMAGE_FILE_TYPES, isImageFile, prepareImage, type IncomingImage, type PreparedImage } from './imageFiles.ts';
 import { describeError, IMAGE_NEEDS_DOCUMENT, IMAGE_UNREADABLE, type Notice } from './messages.ts';
 import { PdfClient } from './pdf/client.ts';
 import type { HistoryState, PageSize, TextStyle } from './pdf/protocol.ts';
+import { toPreparedImage, type Signature } from './signatureImage.ts';
 import { DEFAULT_TEXT_STYLE, type Tool } from './textTools.ts';
 import { loadWebFont } from './webFonts.ts';
 import { fitZoom } from './zoom.ts';
@@ -134,6 +136,9 @@ export default function App() {
   // What is being dragged over the window from outside, if anything: a file to open, or an image to add.
   const [dragging, setDragging] = useState<'pdf' | 'image' | null>(null);
   const [incoming, setIncoming] = useState<IncomingImage | null>(null);
+  // The window for making a signature, and the signature last made in it. Neither outlives the tab.
+  const [signing, setSigning] = useState(false);
+  const [lastSignature, setLastSignature] = useState<Signature | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [tool, setTool] = useState<Tool>('edit-text');
   const [textStyle, setTextStyle] = useState<TextStyle>(DEFAULT_TEXT_STYLE);
@@ -218,6 +223,19 @@ export default function App() {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (file) void addImageFile(file);
+  };
+
+  /** Puts a signature in the middle of the page most in view, as an image to be dragged into place. */
+  const addSignature = (signature: Signature) => {
+    setSigning(false);
+    // Kept for as long as this tab is open, so that it can go onto another page without being made again.
+    setLastSignature(signature);
+    if (!openDocument) return;
+    const target = findImageTarget(openDocument.pages.length, openDocument.zoom);
+    if (!target) return;
+    setNotice(null);
+    setTool('edit-text');
+    setIncoming({ id: nextIncomingId++, image: toPreparedImage(signature), ...target });
   };
 
   const clearIncoming = useCallback(() => setIncoming(null), []);
@@ -398,6 +416,7 @@ export default function App() {
             textStyle={textStyle}
             onTool={setTool}
             onAddImage={chooseImage}
+            onSign={() => setSigning(true)}
             onTextStyle={(change) => setTextStyle((current) => ({ ...current, ...change }))}
             onUndo={() => void stepHistory('undo')}
             onRedo={() => void stepHistory('redo')}
@@ -440,6 +459,10 @@ export default function App() {
             ×
           </button>
         </div>
+      )}
+
+      {signing && openDocument && (
+        <SignatureDialog last={lastSignature} onAdd={addSignature} onClose={() => setSigning(false)} />
       )}
 
       {dragging === 'pdf' && <div className="drop-target">Drop the PDF to open it</div>}
