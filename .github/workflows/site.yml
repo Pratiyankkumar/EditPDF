@@ -35,8 +35,11 @@ jobs:
         uses: actions/configure-pages@v6
 
       # On a pull request there is no address to ask for, and the site is built as if at the top of one.
+      # The full address goes into the pages too, for the picture shown when a link to the site is shared.
       - name: Build
         run: npm run build -- --base "${{ steps.pages.outputs.base_path }}/"
+        env:
+          SITE_ORIGIN: ${{ steps.pages.outputs.origin }}
 
       - name: Keep the built site for the deploy job
         if: github.ref == 'refs/heads/main'
