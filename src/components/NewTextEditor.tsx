@@ -3,6 +3,7 @@ import { DotsSixVerticalIcon } from '@phosphor-icons/react';
 import type { TextStyle } from '../pdf/protocol.ts';
 import { useWebFont } from '../webFonts.ts';
 import { fontCss, measure } from './newTextStyle.ts';
+import { tip } from './tip.ts';
 
 /** Room between the text and the edge of its field, in CSS pixels. */
 const PADDING_X = 4;
@@ -109,7 +110,7 @@ export function NewTextEditor({
           className="grip new-text-grip"
           // Level with the middle of the letters, which sit on a line `strut` below the top.
           style={{ top: strut - css.fontSize * 0.35 }}
-          title="Drag to move"
+          {...tip('Drag to move')}
           aria-hidden="true"
           // Typing carries on in the field while it is dragged.
           onMouseDown={(event) => event.preventDefault()}

@@ -13,6 +13,7 @@ import type { HistoryState, TextStyle } from '../pdf/protocol.ts';
 import type { Tool } from '../textTools.ts';
 import { Logo } from './Logo.tsx';
 import { TextStyleControls } from './TextStyleControls.tsx';
+import { tip } from './tip.ts';
 import { ToolSwitch } from './ToolSwitch.tsx';
 import { ZoomControl } from './ZoomControl.tsx';
 
@@ -98,7 +99,7 @@ export function Toolbar({
     <header className="toolbar">
       <div className="toolbar-main">
         <div className="toolbar-doc">
-          <a className="toolbar-home" href={HOME_URL} aria-label="EditPDF home" title="EditPDF home">
+          <a className="toolbar-home" href={HOME_URL} aria-label="EditPDF home" {...tip('EditPDF home')}>
             <Logo />
           </a>
           <span className="toolbar-name" title={fileName}>
@@ -106,13 +107,16 @@ export function Toolbar({
           </span>
           <span className="toolbar-status-slot" role="status">
             {unsaved && (
-              <span className="toolbar-status is-waiting" title="Your changes stay in this tab until you download the PDF">
+              <span
+                className="toolbar-status is-waiting"
+                {...tip('Not downloaded yet', 'Your changes stay in this tab until you download the PDF')}
+              >
                 <span className="toolbar-status-dot" aria-hidden="true" />
                 <span className="toolbar-status-label">Not downloaded yet</span>
               </span>
             )}
             {downloaded && (
-              <span className="toolbar-status is-done" title="The PDF you downloaded has every change">
+              <span className="toolbar-status is-done" {...tip('Downloaded', 'The PDF you downloaded has every change')}>
                 <CheckIcon size={12} weight="bold" aria-hidden="true" />
                 <span className="toolbar-status-label">Downloaded</span>
               </span>
@@ -128,7 +132,7 @@ export function Toolbar({
             disabled={opening || saving}
             // The label is hidden on a narrow screen, so the name is given here too.
             aria-label={opening ? openLabel : 'Open another PDF'}
-            title="Open another PDF"
+            {...tip('Open another PDF')}
           >
             <FolderOpenIcon size={18} weight="bold" aria-hidden="true" />
             <span className="button-label">{openLabel}</span>
@@ -139,7 +143,7 @@ export function Toolbar({
             onClick={onDownload}
             disabled={opening || saving}
             aria-label={downloadLabel}
-            title="Download the PDF with your changes"
+            {...tip('Download PDF', 'A new file with your changes. The one you opened is left as it is.')}
           >
             <DownloadSimpleIcon size={18} weight="bold" aria-hidden="true" />
             <span className="button-label">{downloadLabel}</span>
@@ -155,7 +159,7 @@ export function Toolbar({
             onClick={onUndo}
             disabled={!history.canUndo || opening}
             aria-label="Undo"
-            title={`Undo (${UNDO_SHORTCUT})`}
+            {...tip(`Undo (${UNDO_SHORTCUT})`)}
           >
             <ArrowUUpLeftIcon size={18} weight="bold" aria-hidden="true" />
           </button>
@@ -165,7 +169,7 @@ export function Toolbar({
             onClick={onRedo}
             disabled={!history.canRedo || opening}
             aria-label="Redo"
-            title={`Redo (${REDO_SHORTCUT})`}
+            {...tip(`Redo (${REDO_SHORTCUT})`)}
           >
             <ArrowUUpRightIcon size={18} weight="bold" aria-hidden="true" />
           </button>
@@ -184,7 +188,7 @@ export function Toolbar({
             disabled={opening}
             // The label is hidden on a narrow screen, so the name is given here too.
             aria-label="Add image"
-            title="Add an image from this device. You can also drop one on a page."
+            {...tip('Add image', 'Pick one from this device. You can also drop one on a page.')}
           >
             <ImageIcon size={18} weight="bold" aria-hidden="true" />
             <span className="button-label">Image</span>
@@ -196,7 +200,7 @@ export function Toolbar({
             disabled={opening}
             aria-label="Sign"
             aria-haspopup="dialog"
-            title="Draw or type your signature and put it on a page"
+            {...tip('Sign', 'Draw or type your signature and put it on a page')}
           >
             <SignatureIcon size={18} weight="bold" aria-hidden="true" />
             <span className="button-label">Sign</span>

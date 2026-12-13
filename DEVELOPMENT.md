@@ -120,6 +120,12 @@ The last signature is kept in memory for as long as the tab is open, and the win
 
 This is a picture of a signature. It is not a digital signature with a certificate, and the file is not sealed against later changes.
 
+## Tips on hover
+
+Resting the pointer on a button, or reaching it with the keyboard, shows its name in a small label, and for some a line about what it does. One component serves the whole editor (`src/components/Tips.tsx`): a control only carries the attributes from `tip()` in `src/components/tip.ts`. The browser's own `title` tooltips are slow to appear and cannot be styled, so they are kept only for text that has been cut short, such as a long file name.
+
+Touch shows no tips, since a finger cannot rest on a button without pressing it.
+
 ## Fonts
 
 EditPDF is released under the MIT licence (`LICENSE`). The fonts in `public/fonts` are not part of that licence. Each is under the SIL Open Font License 1.1, and is included unmodified. The licence of each family is in `public/fonts/licenses`:

@@ -475,6 +475,8 @@
 
 .text-style-part.is-off :disabled {
   cursor: default;
+  /* The pointer is on the part as a whole, which is what says why it is greyed out. */
+  pointer-events: none;
 }
 
 /* Only the part as a whole is dimmed, not each control a second time. */
@@ -1329,6 +1331,51 @@
   font-size: 20px;
   font-weight: 600;
   pointer-events: none;
+}
+
+/*
+ * The label shown under a control the pointer rests on: its name, and
+ * sometimes a line more. It is placed by `Tips.tsx`, and is never in the
+ * pointer's way.
+ */
+.tip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2000;
+  max-width: 240px;
+  padding: 5px var(--spacing-100);
+  border-radius: 6px;
+  background: #1b1f24;
+  box-shadow: 0 4px 12px rgba(16, 24, 40, 0.22);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 1.35;
+  pointer-events: none;
+  animation: tip-in 90ms ease-out;
+}
+
+.tip-title {
+  display: block;
+  font-weight: 600;
+}
+
+.tip-more {
+  display: block;
+  margin-top: 1px;
+  color: rgba(255, 255, 255, 0.76);
+}
+
+@keyframes tip-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tip {
+    animation: none;
+  }
 }
 
 /* Shown while an image is dragged in from outside: the pages stay in view, so it can be aimed. */

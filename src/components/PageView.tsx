@@ -42,6 +42,7 @@ import {
   type Corner,
 } from './boxGeometry.ts';
 import { trackDrag } from './drag.ts';
+import { tip } from './tip.ts';
 import { ItemGhost } from './ItemGhost.tsx';
 import { NewTextEditor } from './NewTextEditor.tsx';
 import { baselineBelowMiddle, textWidth } from './newTextStyle.ts';
@@ -847,7 +848,7 @@ export function PageView({
                   <span
                     className="grip run-grip"
                     style={{ left: run.x - GRIP_SIZE - GRIP_GAP, top: run.y + run.height / 2 }}
-                    title="Drag to move"
+                    {...tip('Drag to move')}
                     aria-hidden="true"
                     // Keeps the press from selecting anything or taking the keyboard away.
                     onMouseDown={(event) => event.preventDefault()}
@@ -919,7 +920,9 @@ export function PageView({
                         type="button"
                         className={item.y < REMOVE_BUTTON_ROOM ? 'item-remove is-below' : 'item-remove'}
                         aria-label={`Remove ${name}`}
-                        title={`Remove ${name} (Delete)`}
+                        {...tip(`Remove ${name} (Delete)`)}
+                        // On the far side of the button from the item, so the tip does not lie on what is to be removed.
+                        data-tip-side={item.y < REMOVE_BUTTON_ROOM ? undefined : 'above'}
                         disabled={busy}
                         onClick={() => void removeItem(item)}
                       >

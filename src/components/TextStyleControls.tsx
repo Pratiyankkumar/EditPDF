@@ -5,6 +5,7 @@ import type { TextStyle } from '../pdf/protocol.ts';
 import { HIGHLIGHT_COLORS } from '../shapeTools.ts';
 import { TEXT_COLORS, TEXT_SIZES, type Tool } from '../textTools.ts';
 import { FontPicker } from './FontPicker.tsx';
+import { tip } from './tip.ts';
 
 interface Props {
   style: TextStyle;
@@ -20,9 +21,9 @@ interface Props {
 const DEFAULT_CUSTOM_COLOR = '#7c3aed';
 
 /** Said by the font, size, bold and italic controls while they are greyed out. */
-const NEEDS_ADD_TEXT = 'This sets how new text looks. Choose Add text to use it.';
+const NEEDS_ADD_TEXT = tip('How new text looks', 'Choose Add text to use these.');
 /** Said by the colours while they are greyed out. */
-const NEEDS_COLOR_TOOL = 'This sets the colour of new text, highlights, ticks and crosses. Choose one of those tools to use it.';
+const NEEDS_COLOR_TOOL = tip('Colour', 'For new text, highlights, ticks and crosses. Choose one of those tools to use it.');
 
 /**
  * How what is put on the page will look. The font, size, weight and slant
@@ -49,19 +50,20 @@ export function TextStyleControls({ style, tool, highlightColor, onStyle, onHigh
         className={fontOff ? 'text-style-part is-off' : 'text-style-part'}
         role="group"
         aria-label="How new text looks"
-        title={fontOff ? NEEDS_ADD_TEXT : undefined}
+        // While it is greyed out, the pointer is on the part as a whole, and it says why.
+        {...(fontOff ? NEEDS_ADD_TEXT : null)}
       >
         <FontPicker
           value={style.fontId}
           disabled={fontOff}
-          title={fontOff ? NEEDS_ADD_TEXT : 'Font'}
+          tip={fontOff ? null : 'Font'}
           onChange={(fontId) => onStyle({ fontId })}
         />
 
         <select
           className="field text-style-size"
           aria-label="Size in points"
-          title={fontOff ? NEEDS_ADD_TEXT : 'Size in points'}
+          {...(fontOff ? null : tip('Size in points'))}
           disabled={fontOff}
           value={style.size}
           onChange={(event) => onStyle({ size: Number(event.target.value) })}
@@ -80,7 +82,7 @@ export function TextStyleControls({ style, tool, highlightColor, onStyle, onHigh
             className={style.bold ? 'button is-icon is-on' : 'button is-icon'}
             aria-pressed={style.bold}
             aria-label="Bold"
-            title={fontOff ? NEEDS_ADD_TEXT : 'Bold'}
+            {...(fontOff ? null : tip('Bold'))}
             disabled={fontOff}
             onClick={() => onStyle({ bold: !style.bold })}
           >
@@ -91,7 +93,7 @@ export function TextStyleControls({ style, tool, highlightColor, onStyle, onHigh
             className={style.italic && hasItalic ? 'button is-icon is-on' : 'button is-icon'}
             aria-pressed={style.italic && hasItalic}
             aria-label="Italic"
-            title={fontOff ? NEEDS_ADD_TEXT : hasItalic ? 'Italic' : 'This font has no italic'}
+            {...(fontOff ? null : hasItalic ? tip('Italic') : tip('Italic', 'This font has no italic'))}
             disabled={fontOff || !hasItalic}
             onClick={() => onStyle({ italic: !style.italic })}
           >
@@ -105,7 +107,7 @@ export function TextStyleControls({ style, tool, highlightColor, onStyle, onHigh
         className={colorOff ? 'text-style-part is-off' : 'text-style-part'}
         role="group"
         aria-label={highlighting ? 'Highlighter colour' : 'Colour'}
-        title={colorOff ? NEEDS_COLOR_TOOL : undefined}
+        {...(colorOff ? NEEDS_COLOR_TOOL : null)}
       >
         <div className="text-style-group">
           {colors.map((choice) => (
@@ -116,7 +118,7 @@ export function TextStyleControls({ style, tool, highlightColor, onStyle, onHigh
               style={{ color: choice.value }}
               aria-pressed={color === choice.value}
               aria-label={choice.name}
-              title={colorOff ? NEEDS_COLOR_TOOL : choice.name}
+              {...(colorOff ? null : tip(choice.name))}
               disabled={colorOff}
               onClick={() => setColor(choice.value)}
             />
@@ -127,7 +129,7 @@ export function TextStyleControls({ style, tool, highlightColor, onStyle, onHigh
               type="color"
               className={isPreset ? 'swatch-custom' : 'swatch-custom is-on'}
               aria-label="Another colour"
-              title={colorOff ? NEEDS_COLOR_TOOL : 'Another colour'}
+              {...(colorOff ? null : tip('Another colour'))}
               disabled={colorOff}
               value={isPreset ? custom : style.color}
               // A click alone chooses the colour it shows; picking in the window that opens changes it.

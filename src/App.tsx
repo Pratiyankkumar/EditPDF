@@ -4,6 +4,7 @@ import { EmptyState } from './components/EmptyState.tsx';
 import { pageElementId } from './components/pageElement.ts';
 import { PageView } from './components/PageView.tsx';
 import { SignatureDialog } from './components/SignatureDialog.tsx';
+import { Tips } from './components/Tips.tsx';
 import { Toolbar } from './components/Toolbar.tsx';
 import { IMAGE_FILE_TYPES, isImageFile, prepareImage, type IncomingImage, type PreparedImage } from './imageFiles.ts';
 import { describeError, IMAGE_NEEDS_DOCUMENT, IMAGE_UNREADABLE, type Notice } from './messages.ts';
@@ -459,6 +460,8 @@ export default function App() {
       ) : (
         <EmptyState busy={opening} onChooseFile={chooseFile} onOpenSample={openSample} />
       )}
+
+      <Tips />
 
       {notice && (
         <div className={`notice is-${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
