@@ -40,6 +40,25 @@ npm run build -- --base /EditPDF/
 npx vite preview --base /EditPDF/
 ```
 
+## The pictures of the editor
+
+Three pictures show the editor at work, and all three are made by scripts, so they can be made again when the editor changes how it looks:
+
+- `docs/demo.gif`, the recording at the top of the README.
+- `src/landing/editor-screenshot.webp`, the screenshot on the landing page.
+- `public/share.png`, the picture shown when a link to the site is shared. The pages point to it by its full address, which the build is given by GitHub in `SITE_ORIGIN`, so it follows the site if the address changes.
+
+```bash
+npm install --no-save playwright-core   # once; it drives Chrome and is not one of the project's packages
+npm run dev                              # in another window
+node scripts/pictures/demo.mjs           # the recording, about 40 seconds
+node scripts/pictures/stills.mjs         # the screenshot and the share picture
+```
+
+Chrome, `ffmpeg` and `cwebp` must be installed. If the site is not at `http://localhost:5173`, say where it is: `SITE=http://localhost:5183 node scripts/pictures/demo.mjs`.
+
+The scripts use the editor as a person would, with the sample invoice. What is done to it is in `scripts/pictures/story.mjs`, a step at a time, and both scripts play from it. A browser run by a script draws no pointer, so the recording draws its own. When a button is renamed or a step no longer makes sense, the script stops and says which thing it could not find.
+
 ## How an edit works
 
 1. Text is stored in a PDF as scattered fragments. `src/pdf/analysis.ts` regroups them into lines the user can click, and guesses from the surrounding lines whether each one is left-aligned, right-aligned or centred, so that an edited price stays lined up with its column.

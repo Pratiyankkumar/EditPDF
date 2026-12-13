@@ -95,7 +95,7 @@ export function Landing() {
               src={editorScreenshot}
               width={2400}
               height={1500}
-              alt="The EditPDF editor with an invoice open. The payment date is selected and being retyped in place."
+              alt="The EditPDF editor with an invoice open. The payment date is being retyped in place, with an arrow drawn to it. A sentence is highlighted, the total is ringed in red, and the invoice is signed."
             />
           </figure>
         </section>

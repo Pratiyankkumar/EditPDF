@@ -4,7 +4,7 @@ A free PDF editor that runs in your browser. Change the text already on the page
 
 **[Open the editor at editpdf.website](https://editpdf.website/editor/)**
 
-[![A screen recording of EditPDF. A line on a sample invoice is retyped, another is dragged to a new place, and new text is added in a chosen font.](docs/demo.gif)](https://editpdf.website/)
+[![A screen recording of EditPDF. On a sample invoice, the payment date is retyped, a sentence is highlighted, an arrow is drawn to the date, the total is ringed by hand and the stray end of the ring rubbed out, the invoice is signed, and the PDF is downloaded.](docs/demo.gif)](https://editpdf.website/)
 
 There is no account, no watermark and nothing to install.
 
