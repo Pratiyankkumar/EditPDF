@@ -16,10 +16,18 @@ import {
 import { recogniseFace, resolveFace } from './catalogue.ts';
 import { classifyFont, EmbeddedFonts, FontFiles, type FontLoader, type FontStyle } from './fonts.ts';
 import { placeImage, type ImageSource } from './image.ts';
-import { moveItem, readAddedItems, removeItem, type AddedItem, type ItemContext, type ViewRect } from './item.ts';
+import {
+  checkRect,
+  moveItem,
+  readAddedItems,
+  removeItem,
+  type AddedItem,
+  type ItemContext,
+  type ViewRect,
+} from './item.ts';
 import type { HistoryState, ItemView, PageSize, PageSnapshot, RunView, TextRestyle, TextStyle } from './protocol.ts';
-import { moveDrawing, moveEnds, placeDrawing } from './draw.ts';
-import { drawingPath, svgPath } from './drawing.ts';
+import { eraseDrawings, moveDrawing, moveEnds, pathWithPen, placeDrawing, restyleDrawing, rubbedBy } from './draw.ts';
+import { drawingPath, inkRect, svgPath } from './drawing.ts';
 import { placeShape } from './shape.ts';
 import { hasEnds, isDrawn, type DrawKind, type ShapeKind } from './shapeKinds.ts';
 
@@ -43,6 +51,10 @@ const CHECK_MARGIN_EM = 0.25;
 const CHECK_MARGIN_PIXELS = 2;
 // Room left around an image or a shape for the soft edge it gets when it does not fall on whole pixels, in PDF points.
 const ITEM_CHECK_MARGIN = 1;
+
+/** The furthest a rubber may reach from its middle, in PDF points, and the most points one rub may pass through. */
+const MAX_RUBBER_RADIUS = 100;
+const MAX_RUBBER_POINTS = 20_000;
 
 /** Thrown when an edit refers to a version of the page that has since changed. */
 export class StalePageError extends Error {
@@ -283,6 +295,7 @@ export class DocumentSession {
             draw: {
               path: svgPath(item.drawn.path, zoom),
               width: item.drawn.width * zoom,
+              pen: item.drawn.width,
               color: item.drawn.color,
               ends: item.drawn.ends && (item.drawn.ends.map((value) => value * zoom) as [number, number, number, number]),
             },
@@ -527,6 +540,61 @@ export class DocumentSession {
       value: undefined,
       areas: moveEnds(this.itemContext(pageIndex, page), { ...item, kind }, ends),
     }));
+  }
+
+  /**
+   * Gives something drawn another colour, another thickness of pen, or both.
+   * `color` is written as #rrggbb and `width` is in PDF points; whichever is
+   * left out stays as it is. `revision` must match the snapshot the item came from.
+   */
+  async restyleItem(
+    pageIndex: number,
+    itemId: number,
+    revision: number,
+    look: { color?: string; width?: number },
+  ): Promise<void> {
+    const page = this.loadPage(pageIndex);
+    const item = page.revision === revision ? this.itemsOn(pageIndex, page)[itemId] : undefined;
+    if (!item) throw new StalePageError();
+    const { kind, drawn } = item;
+    if (!isDrawn(kind) || !drawn) throw new Error('Only something drawn has a colour and a pen to change');
+    const color = look.color ?? drawn.color;
+    const width = look.width ?? drawn.width;
+    // Worked out first: a look that cannot be given is turned away with the document untouched.
+    parseColor(color);
+    const context = this.itemContext(pageIndex, page);
+    checkRect(context, kind, inkRect(pathWithPen({ ...item, kind }, width), width));
+    // Asked to look as it does already, it is left alone, and undo has no step to take back.
+    if (color === drawn.color && width === drawn.width) return;
+    await this.change(pageIndex, ITEM_CHECK_MARGIN, async () => ({
+      value: undefined,
+      areas: restyleDrawing(context, { ...item, kind }, { color, width }),
+    }));
+  }
+
+  /**
+   * Rubs out what was drawn on a page where a rubber went. `rubber` is x and
+   * y in turn, the points its middle passed through, in PDF points from the
+   * top-left corner of the page as shown, and `radius` is how far it reaches
+   * from them. A freehand line loses the part that was rubbed; a line, an
+   * arrow, a box or a circle that is touched goes whole. Text, images and the
+   * other shapes are left alone. Returns how many drawings were touched: when
+   * none was, the document is not changed and undo has no step to take back.
+   */
+  async erase(pageIndex: number, rubber: readonly number[], radius: number): Promise<number> {
+    const page = this.loadPage(pageIndex);
+    if (!Number.isFinite(radius) || radius <= 0 || radius > MAX_RUBBER_RADIUS) {
+      throw new Error('A rubber has to have a size');
+    }
+    if (rubber.length > MAX_RUBBER_POINTS * 2) throw new Error('That is too much to rub out in one go');
+    // Worked out first: where there is nothing to rub out, nothing is changed.
+    const rubbed = rubbedBy(this.itemsOn(pageIndex, page), rubber, radius);
+    if (rubbed.length === 0) return 0;
+    await this.change(pageIndex, ITEM_CHECK_MARGIN, async () => ({
+      value: undefined,
+      areas: eraseDrawings(this.itemContext(pageIndex, page), rubbed),
+    }));
+    return rubbed.length;
   }
 
   /**

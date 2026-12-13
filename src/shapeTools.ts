@@ -35,6 +35,22 @@ export const MIN_OUTLINE_SIDE = 6;
 /** How far a freehand line may stray from where the pointer went when its points are thinned out, in CSS pixels. */
 export const PEN_TOLERANCE = 0.75;
 
+/** How far across the eraser is, in CSS pixels. It is the same size on screen at any zoom, so zooming in rubs more finely. */
+export const ERASER_SIZE = 18;
+
+/** Something drawn that is chosen on a page, as the toolbar needs to know it to show and change how it looks. */
+export interface DrawnPick {
+  pageIndex: number;
+  /** What it is called: a drawing, a line, an arrow, a box or a circle. */
+  name: string;
+  /** Written as #rrggbb. */
+  color: string;
+  /** The thickness of its pen, in PDF points. */
+  width: number;
+  /** Gives it another colour, another thickness of pen, or both. */
+  restyle(change: { color?: string; width?: number }): void;
+}
+
 /** What each kind of thing on a page is called, in a label or a message. */
 export const ITEM_NAMES: Record<ItemKind, string> = {
   image: 'image',

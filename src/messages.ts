@@ -123,10 +123,28 @@ export function describeItemError(error: unknown, name: string): string {
   return describeError(error);
 }
 
+/**
+ * Wording for a pen that a drawing cannot be given, or undefined if the
+ * failure is of another kind. The drawing and the page are as they were.
+ */
+export function describePenRefused(error: unknown, name: string): string | undefined {
+  const message = error instanceof Error ? error.message : '';
+  if (message.includes('must stay on its page')) {
+    return `A pen that thick would take the ${name} over the edge of the page. Move it in from the edge first.`;
+  }
+  if (message.includes('too short')) return `The ${name} is too short for a pen that thick.`;
+  return undefined;
+}
+
 /** Shown the first time something is covered with whiteout. */
 export const WHITEOUT_ONLY_HIDES =
   'Whiteout covers what is under it, but does not delete it. The covered text is still in the file, ' +
   'where it can be searched for and copied. Do not use it to hide private details.';
+
+/** Shown the first time the eraser is rubbed over something it does not take away. */
+export const ERASER_ONLY_DRAWINGS =
+  'The eraser takes away what was drawn with the pencil or a shape. ' +
+  'To remove anything else you added, choose Edit text, click it and press Delete.';
 
 /** Shown when the page is clicked with a tool that is used by dragging. */
 export const DRAG_TO_DRAW: Record<'whiteout' | 'highlight' | 'line' | 'arrow' | 'rect' | 'ellipse', string> = {

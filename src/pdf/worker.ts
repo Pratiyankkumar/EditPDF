@@ -120,6 +120,19 @@ async function handle(request: WorkerRequest): Promise<Handled<WorkerRequest['ty
       const snapshot = current.snapshot(request.pageIndex, request.zoom, request.pixelRatio);
       return { result: { snapshot, history: current.history }, transfer: [snapshot.pixels] };
     }
+    case 'restyleItem': {
+      const current = requireSession();
+      const { color, width } = request;
+      await current.restyleItem(request.pageIndex, request.itemId, request.revision, { color, width });
+      const snapshot = current.snapshot(request.pageIndex, request.zoom, request.pixelRatio);
+      return { result: { snapshot, history: current.history }, transfer: [snapshot.pixels] };
+    }
+    case 'erase': {
+      const current = requireSession();
+      const erased = await current.erase(request.pageIndex, request.points, request.radius);
+      const snapshot = current.snapshot(request.pageIndex, request.zoom, request.pixelRatio);
+      return { result: { erased, snapshot, history: current.history }, transfer: [snapshot.pixels] };
+    }
     case 'removeItem': {
       const current = requireSession();
       await current.removeItem(request.pageIndex, request.itemId, request.revision);

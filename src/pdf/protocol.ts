@@ -56,6 +56,8 @@ export interface DrawnView {
   path: string;
   /** The thickness of the pen, in CSS pixels. */
   width: number;
+  /** The same in PDF points, as it was chosen. */
+  pen: number;
   /** Written as #rrggbb. */
   color: string;
   /** For a line or an arrow: x and y of where it starts, then of where it ends or points, in CSS pixels. */
@@ -234,6 +236,28 @@ export type WorkerRequest =
       zoom: number;
       pixelRatio: number;
     }
+  | {
+      type: 'restyleItem';
+      pageIndex: number;
+      itemId: number;
+      revision: number;
+      /** Another colour for something drawn, written as #rrggbb. Left out, the colour stays. */
+      color?: string;
+      /** Another thickness for its pen, in PDF points. Left out, the pen stays. */
+      width?: number;
+      zoom: number;
+      pixelRatio: number;
+    }
+  | {
+      type: 'erase';
+      pageIndex: number;
+      /** x and y in turn, in PDF points from the top-left corner of the page as shown: where the middle of the rubber went. */
+      points: number[];
+      /** How far the rubber reaches from its middle, in PDF points. */
+      radius: number;
+      zoom: number;
+      pixelRatio: number;
+    }
   | { type: 'removeItem'; pageIndex: number; itemId: number; revision: number; zoom: number; pixelRatio: number }
   | { type: 'undo' }
   | { type: 'redo' }
@@ -250,6 +274,9 @@ export interface WorkerResults {
   addDrawing: { snapshot: PageSnapshot; history: HistoryState };
   moveItemEnds: { snapshot: PageSnapshot; history: HistoryState };
   moveItem: { snapshot: PageSnapshot; history: HistoryState };
+  restyleItem: { snapshot: PageSnapshot; history: HistoryState };
+  /** `erased` is how many drawings the rubber touched. When it is none, nothing was changed. */
+  erase: { erased: number; snapshot: PageSnapshot; history: HistoryState };
   removeItem: { snapshot: PageSnapshot; history: HistoryState };
   /** `pageIndex` is the page that changed, or null when there was nothing to undo or redo. */
   undo: { pageIndex: number | null; history: HistoryState };

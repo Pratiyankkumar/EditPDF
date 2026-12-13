@@ -9,6 +9,7 @@ import {
   minLength,
   movePath,
   pathBounds,
+  rubOut,
   svgPath,
   thinOut,
   type Step,
@@ -200,5 +201,105 @@ describe('thinning out a freehand line', () => {
     expect(thinned.length / 2).toBeLessThanOrEqual(MAX_PEN_POINTS);
     expect(thinned.slice(0, 2)).toEqual([0, 0]);
     expect(thinned.slice(-2)).toEqual(zigzag.slice(-2));
+  });
+});
+
+describe('rubbing out part of a path', () => {
+  const LINE: Step[] = [
+    { op: 'M', x: 0, y: 0 },
+    { op: 'L', x: 100, y: 0 },
+  ];
+  const endOf = (piece: Step[]) => piece[piece.length - 1] as { x: number; y: number };
+
+  it('leaves alone a path the rubber never came near', () => {
+    expect(rubOut(LINE, 5, [50, 20])).toBeUndefined();
+    expect(rubOut(LINE, 5, [200, 0, 300, 0])).toBeUndefined();
+  });
+
+  it('cuts a line where the edge of the rubber crosses it', () => {
+    // A rubber pressed on the middle, reaching 5 points each way.
+    const pieces = rubOut(LINE, 5, [50, 0]);
+    expect(pieces).toHaveLength(2);
+    const [before, after] = pieces!;
+    expect(ops(before)).toBe('ML');
+    expect(before[0]).toMatchObject({ x: 0, y: 0 });
+    expect(endOf(before).x).toBeCloseTo(45, 1);
+    expect((after[0] as { x: number }).x).toBeCloseTo(55, 1);
+    expect(endOf(after)).toMatchObject({ x: 100, y: 0 });
+  });
+
+  it('follows the rubber along its way, and not only where it was pressed', () => {
+    // Dragged straight down across the line at 30, and again at 70.
+    const pieces = rubOut(LINE, 4, [30, -20, 30, 20, 70, 20, 70, -20])!;
+    expect(pieces.map((piece) => [Math.round((piece[0] as { x: number }).x), Math.round(endOf(piece).x)])).toEqual([
+      [0, 26],
+      [34, 66],
+      [74, 100],
+    ]);
+  });
+
+  it('takes an end off, and leaves nothing of a line rubbed from end to end', () => {
+    const shortened = rubOut(LINE, 5, [100, 0])!;
+    expect(shortened).toHaveLength(1);
+    expect(endOf(shortened[0]).x).toBeCloseTo(95, 1);
+    expect(rubOut(LINE, 5, [0, 0, 100, 0])).toEqual([]);
+  });
+
+  it('drops a crumb too short to be worth keeping', () => {
+    // The rubber stops a hair short of the far end.
+    const pieces = rubOut(LINE, 5, [94.8, 0])!;
+    expect(pieces).toHaveLength(1);
+    expect(endOf(pieces[0]).x).toBeCloseTo(89.8, 1);
+  });
+
+  it('keeps the curves of a freehand line as they were, cut where the rubber went', () => {
+    const points = Array.from({ length: 41 }, (_, index) => [index * 5, 30 * Math.sin(index / 4)]).flat();
+    const path = drawingPath('pen', points, 2);
+    const pieces = rubOut(path, 6, [100, -60, 100, 60])!;
+    expect(pieces).toHaveLength(2);
+    const [before, after] = pieces;
+    // Each piece starts with a move and is still made of the line's own curves.
+    expect(before[0].op).toBe('M');
+    expect(ops(before)).toContain('C');
+    expect(ops(after)).toContain('C');
+    // Nothing is left within reach of the rubber, and the gap is no wider than it rubbed.
+    expect(endOf(before).x).toBeLessThanOrEqual(94.05);
+    expect(endOf(before).x).toBeGreaterThan(90);
+    expect((after[0] as { x: number }).x).toBeGreaterThanOrEqual(105.95);
+    expect((after[0] as { x: number }).x).toBeLessThan(110);
+    // The ends that were not rubbed are where they were.
+    expect(before[0]).toMatchObject({ x: 0, y: 0 });
+    expect(endOf(after).x).toBeCloseTo(200, 6);
+    // Away from the cut, the steps are the very ones the line had.
+    expect(before.slice(0, 5)).toEqual(path.slice(0, 5));
+    expect(after.slice(-5)).toEqual(path.slice(-5));
+  });
+
+  it('cuts a curve so that the part kept lies where the curve lay', () => {
+    const circle = drawingPath('ellipse', [0, 0, 100, 100], 2);
+    // Rubbed at the far right, where the circle starts and ends.
+    const pieces = rubOut(circle, 5, [100, 50])!;
+    expect(pieces.length).toBeGreaterThanOrEqual(1);
+    for (const piece of pieces) {
+      for (const step of piece) {
+        if (step.op === 'Z') continue;
+        // Every point named on a kept piece is still on the circle: 50 from its middle.
+        expect(Math.hypot(step.x - 50, step.y - 50)).toBeCloseTo(50, 1);
+        // And clear of the rubber.
+        expect(Math.hypot(step.x - 100, step.y - 50)).toBeGreaterThanOrEqual(4.99);
+      }
+    }
+  });
+
+  it('counts the side that closes a shape as part of it', () => {
+    const box = drawingPath('rect', [0, 0, 100, 60], 2);
+    // The left side is the one drawn by closing the shape.
+    expect(rubOut(box, 3, [0, 30])).toBeDefined();
+    // Its inside is not its line.
+    expect(rubOut(box, 3, [50, 30])).toBeUndefined();
+  });
+
+  it('rubs out a dot whole', () => {
+    expect(rubOut(drawingPath('pen', [10, 10], 2), 3, [11, 10])).toEqual([]);
   });
 });

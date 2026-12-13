@@ -12,7 +12,7 @@ import { describeError, IMAGE_NEEDS_DOCUMENT, IMAGE_UNREADABLE, type Notice } fr
 import { PdfClient } from './pdf/client.ts';
 import { DEFAULT_STROKE_WIDTH } from './pdf/drawing.ts';
 import type { HistoryState, PageSize, TextStyle } from './pdf/protocol.ts';
-import { DEFAULT_HIGHLIGHT_COLOR } from './shapeTools.ts';
+import { DEFAULT_HIGHLIGHT_COLOR, type DrawnPick } from './shapeTools.ts';
 import { toPreparedImage, type Signature } from './signatureImage.ts';
 import { DEFAULT_TEXT_STYLE, type Tool } from './textTools.ts';
 import { loadWebFont } from './webFonts.ts';
@@ -151,6 +151,8 @@ export default function App() {
   const [strokeWidth, setStrokeWidth] = useState(DEFAULT_STROKE_WIDTH);
   // The line being edited on whichever page it is, with the look chosen for it in the toolbar.
   const [lineEdit, setLineEdit] = useState<LineEdit | null>(null);
+  // Something drawn that is chosen on whichever page it is, for the toolbar to show and change how it looks.
+  const [drawnPick, setDrawnPick] = useState<DrawnPick | null>(null);
 
   const open = useCallback(
     async (name: string, readBytes: () => Promise<ArrayBuffer>) => {
@@ -254,6 +256,12 @@ export default function App() {
   const changeLineStyle = useCallback(
     (change: Partial<LineStyle>) =>
       setLineEdit((current) => current && { ...current, style: { ...current.style, ...change } }),
+    [],
+  );
+
+  // A page that lets go of its drawing must not take away the choice another page has made since.
+  const endDrawnPick = useCallback(
+    (pageIndex: number) => setDrawnPick((current) => (current?.pageIndex === pageIndex ? null : current)),
     [],
   );
 
@@ -436,6 +444,8 @@ export default function App() {
             highlightColor={highlightColor}
             strokeWidth={strokeWidth}
             line={lineEdit}
+            // Only the tool that takes hold of things has one in hand.
+            picked={tool === 'edit-text' ? drawnPick : null}
             onTool={setTool}
             onAddImage={chooseImage}
             onSign={() => setSigning(true)}
@@ -470,6 +480,8 @@ export default function App() {
                 lineEdit={lineEdit}
                 onLineEdit={setLineEdit}
                 onLineEditEnd={endLineEdit}
+                onDrawnPick={setDrawnPick}
+                onDrawnPickEnd={endDrawnPick}
                 incoming={incoming?.pageIndex === pageIndex ? incoming : null}
                 onIncomingTaken={clearIncoming}
                 onNotice={setNotice}

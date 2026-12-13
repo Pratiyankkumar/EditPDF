@@ -21,6 +21,7 @@ There is no account, no watermark and nothing to install.
 - **Highlights.** Pick the highlighter and drag across a line, in yellow, green, pink or blue. The text shows through, as under a real highlighter.
 - **Ticks and crosses.** Click where you want one, for filling in a checkbox or marking a list. They take the colour you choose.
 - **Draws.** Pick the pencil and draw freehand with a mouse, a finger or a pen. Or pick a line, an arrow, a box or a circle from Shapes and drag it out. Choose the colour and how thick the pen is. What you draw is saved as real lines, so it stays sharp however far the page is zoomed.
+- **Rubs out.** Pick the eraser and rub over a freehand line to take away just that part of it. A line, an arrow, a box or a circle goes whole when the eraser touches it. Nothing else on the page is touched.
 - **Undoes anything.** Step back one change at a time, or redo it.
 
 ## Your file stays with you
@@ -42,8 +43,9 @@ Saving a change means rewriting the whole page, and on some PDFs that can alter 
 5. To sign, press Sign, draw or type your signature, and press Add to page. Then drag it to where it belongs.
 6. To hide something, pick Whiteout and drag over it. To highlight, pick the highlighter and drag across the words. To put down a tick or a cross, pick it and click the page. Esc puts the tool away.
 7. To draw, pick the pencil and drag. For a line, an arrow, a box or a circle, pick it from Shapes and drag from one point to another. Hold Shift to keep a line level, upright or at 45°, or to make a box square and a circle round.
-8. Anything you added can be changed later: with Edit text on, click it, then drag it, drag a corner, or remove it. A line or an arrow has a handle on each end instead. Something drawn is taken hold of by its line, so what is inside a box can still be clicked.
-9. Press download to save the edited PDF.
+8. To rub out part of what you drew, pick the eraser and rub over it. Zoom in to rub more finely.
+9. Anything you added can be changed later: with Edit text on, click it, then drag it, drag a corner, or remove it. A line or an arrow has a handle on each end instead. Something drawn is taken hold of by its line, so what is inside a box can still be clicked. While it is chosen, pick another colour or thickness for it in the toolbar.
+10. Press download to save the edited PDF.
 
 ## What it cannot do yet
 
@@ -57,8 +59,8 @@ Saving a change means rewriting the whole page, and on some PDFs that can alter 
 - On a few pages a change cannot be saved safely. The editor locks the text of that page instead of risking damage.
 - **Whiteout hides, it does not delete.** The text under a patch is still in the file, where it can be searched for, copied, or uncovered by anyone who removes the patch. Do not use it to hide private details such as an account number.
 - A highlight is a box you draw, not tied to the words under it. It does not move when you move or edit the line.
-- The colour and thickness of something drawn cannot be changed afterwards. Remove it and draw it again.
-- Every stroke of the pen is a thing of its own, moved and removed one at a time. There is no rubber that takes away part of a stroke.
+- The eraser works on what was drawn with the pencil or a shape, and on nothing else. It takes away part of a freehand line, but a line, an arrow, a box or a circle goes whole.
+- Every stroke of the pen is a thing of its own, moved and recoloured one at a time.
 - An image you add stays on the page it was put on, keeps its proportions, and cannot be turned or cropped.
 - Images that came with the PDF cannot be moved or removed, only the ones added here.
 - A signature added here is a picture of your signature. It is not a digital signature backed by a certificate, which some organisations ask for.

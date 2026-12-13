@@ -363,3 +363,191 @@ export function cornersOf(kind: DrawKind): 'miter' | 'round' {
 export function isFilled(kind: DrawKind): boolean {
   return kind === 'arrow';
 }
+
+/** How far apart the places are at which a path is tried against the rubber, in points, at most. */
+const RUB_STEP = 1;
+/** How many times the place of a cut is halved in on. Each halving doubles how closely it is found. */
+const CUT_HALVINGS = 12;
+/** A piece of a rubbed line shorter than this, in points, is a crumb, and goes with what was rubbed. */
+const CRUMB = 0.6;
+
+/** One stretch of a path, from the end of the step before it to its own: a straight line or a curve. */
+interface Stretch {
+  length: number;
+  /** The points that fence it in: its ends, and for a curve its control points. */
+  fence: Point[];
+  /** The point a share of the way along it, from 0 at its start to 1 at its end. */
+  at(share: number): Point;
+  /** The step that draws the part of it between two shares, starting from `at(from)`. */
+  part(from: number, to: number): Step;
+}
+
+const between = (a: Point, b: Point, share: number): Point => ({
+  x: a.x + (b.x - a.x) * share,
+  y: a.y + (b.y - a.y) * share,
+});
+
+function lineStretch(from: Point, to: Point): Stretch {
+  return {
+    length: Math.hypot(to.x - from.x, to.y - from.y),
+    fence: [from, to],
+    at: (share) => between(from, to, share),
+    part: (_, until) => ({ op: 'L', ...between(from, to, until) }),
+  };
+}
+
+/** A curve cut in two at a share of the way along it. Each half is a curve of the same kind. */
+function splitCurve(curve: Point[], share: number): [Point[], Point[]] {
+  const [a, b, c, d] = curve;
+  const ab = between(a, b, share);
+  const bc = between(b, c, share);
+  const cd = between(c, d, share);
+  const abc = between(ab, bc, share);
+  const bcd = between(bc, cd, share);
+  const middle = between(abc, bcd, share);
+  return [
+    [a, ab, abc, middle],
+    [middle, bcd, cd, d],
+  ];
+}
+
+function curveStretch(curve: Point[]): Stretch {
+  const [a, b, c, d] = curve;
+  return {
+    // The curve is never longer than the lines through its control points, and seldom much shorter.
+    length: Math.hypot(b.x - a.x, b.y - a.y) + Math.hypot(c.x - b.x, c.y - b.y) + Math.hypot(d.x - c.x, d.y - c.y),
+    fence: curve,
+    at: (share) => splitCurve(curve, share)[0][3],
+    part: (from, until) => {
+      const rest = from > 0 ? splitCurve(curve, from)[1] : curve;
+      const [, first, second, end] =
+        until < 1 && from < 1 ? splitCurve(rest, (until - from) / (1 - from))[0] : rest;
+      return { op: 'C', x1: first.x, y1: first.y, x2: second.x, y2: second.y, x: end.x, y: end.y };
+    },
+  };
+}
+
+/** How far a point is from the nearest part of the line between two others. */
+function distanceFromStretch(point: Point, from: Point, to: Point): number {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const squared = dx * dx + dy * dy;
+  const share = squared < 1e-12 ? 0 : Math.min(1, Math.max(0, ((point.x - from.x) * dx + (point.y - from.y) * dy) / squared));
+  return Math.hypot(point.x - from.x - dx * share, point.y - from.y - dy * share);
+}
+
+/**
+ * Rubs out the parts of a path that come within `reach` of where a rubber
+ * went. `rubber` is x and y in turn, the points it passed through. Returns
+ * what is left as paths of its own, one for each piece, which may be none at
+ * all, or undefined if the rubber never came near the path.
+ *
+ * A piece keeps the very lines and curves it had, cut where the rubber's
+ * edge crossed them. A closed shape is not closed again round the gap.
+ */
+export function rubOut(path: readonly Step[], reach: number, rubber: readonly number[]): Step[][] | undefined {
+  const trail = toPoints(rubber);
+  const left = Math.min(...trail.map((point) => point.x)) - reach;
+  const right = Math.max(...trail.map((point) => point.x)) + reach;
+  const top = Math.min(...trail.map((point) => point.y)) - reach;
+  const bottom = Math.max(...trail.map((point) => point.y)) + reach;
+  const rubbed = (point: Point): boolean => {
+    if (point.x < left || point.x > right || point.y < top || point.y > bottom) return false;
+    if (trail.length === 1) return Math.hypot(point.x - trail[0].x, point.y - trail[0].y) <= reach;
+    for (let index = 1; index < trail.length; index++) {
+      if (distanceFromStretch(point, trail[index - 1], trail[index]) <= reach) return true;
+    }
+    return false;
+  };
+  // A stretch whose fence stands clear of everywhere the rubber went was not touched, and need not be walked.
+  const clear = (fence: Point[]) =>
+    fence.every((point) => point.x < left) ||
+    fence.every((point) => point.x > right) ||
+    fence.every((point) => point.y < top) ||
+    fence.every((point) => point.y > bottom);
+
+  const pieces: Array<{ steps: Step[]; length: number }> = [];
+  let piece: { steps: Step[]; length: number } | null = null;
+  let touched = false;
+  const finish = () => {
+    if (piece && piece.length >= CRUMB) pieces.push(piece);
+    piece = null;
+  };
+  /** Keeps the part of a stretch between two shares, joined to the piece before it if that reached this far. */
+  const keep = (stretch: Stretch, from: number, until: number) => {
+    if (!piece || from > 0) {
+      finish();
+      piece = { steps: [{ op: 'M', ...stretch.at(from) }], length: 0 };
+    }
+    piece.steps.push(stretch.part(from, until));
+    piece.length += stretch.length * (until - from);
+    if (until < 1) finish();
+  };
+
+  const walk = (stretch: Stretch) => {
+    if (clear(stretch.fence)) {
+      keep(stretch, 0, 1);
+      return;
+    }
+    const count = Math.max(1, Math.ceil(stretch.length / Math.min(RUB_STEP, reach / 2)));
+    const hit: boolean[] = [];
+    for (let index = 0; index <= count; index++) hit.push(rubbed(stretch.at(index / count)));
+    if (!hit.includes(true)) {
+      keep(stretch, 0, 1);
+      return;
+    }
+    touched = true;
+    /** The share at which the rubber's edge crosses, between a share that is clear of it and one that is not. */
+    const edge = (clearAt: number, rubbedAt: number) => {
+      for (let turn = 0; turn < CUT_HALVINGS; turn++) {
+        const middle = (clearAt + rubbedAt) / 2;
+        if (rubbed(stretch.at(middle))) rubbedAt = middle;
+        else clearAt = middle;
+      }
+      return clearAt;
+    };
+    let kept = false;
+    for (let index = 0; index <= count; index++) {
+      if (hit[index]) continue;
+      // A run of places the rubber missed, from this one to the last before the next it touched.
+      let last = index;
+      while (last < count && !hit[last + 1]) last++;
+      const from = index === 0 ? 0 : edge(index / count, (index - 1) / count);
+      const until = last === count ? 1 : edge(last / count, (last + 1) / count);
+      if (until > from) {
+        keep(stretch, from, until);
+        kept = true;
+      }
+      index = last;
+    }
+    // What follows a stretch that was rubbed out whole starts a piece of its own.
+    if (!kept) finish();
+  };
+
+  let at: Point | undefined;
+  let start: Point | undefined;
+  for (const step of path) {
+    if (step.op === 'M') {
+      finish();
+      at = { x: step.x, y: step.y };
+      start = at;
+      continue;
+    }
+    if (!at || !start) continue;
+    if (step.op === 'Z') {
+      if (Math.hypot(start.x - at.x, start.y - at.y) > 1e-9) walk(lineStretch(at, start));
+      finish();
+      at = start;
+      continue;
+    }
+    const to = { x: step.x, y: step.y };
+    walk(
+      step.op === 'C'
+        ? curveStretch([at, { x: step.x1, y: step.y1 }, { x: step.x2, y: step.y2 }, to])
+        : lineStretch(at, to),
+    );
+    at = to;
+  }
+  finish();
+  return touched ? pieces.map((kept) => kept.steps) : undefined;
+}

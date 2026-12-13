@@ -1154,6 +1154,11 @@
   bottom: -44px;
 }
 
+/* Beside a line or an arrow, where its own style puts it. */
+.item-remove.is-beside {
+  right: auto;
+}
+
 .item-remove:hover:not(:disabled) {
   border-color: #e3a5a8;
   background: var(--color-error-soft);
@@ -1206,6 +1211,26 @@
 .draw-layer.is-rect,
 .draw-layer.is-ellipse {
   touch-action: none;
+}
+
+/*
+ * The eraser is shown as the circle it rubs with, the pointer at its middle.
+ * It is as far across as ERASER_SIZE in src/shapeTools.ts says.
+ */
+.draw-layer.is-eraser {
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='9' fill='rgba(255,255,255,0.65)' stroke='%23111827' stroke-width='1.25'/%3E%3C/svg%3E")
+      10 10,
+    crosshair;
+  touch-action: none;
+}
+
+/* Where the eraser has been rubbed, until the page is drawn again without what it took away. */
+.rubber-trail path {
+  fill: none;
+  stroke: rgba(31, 95, 209, 0.16);
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* Something being drawn, and a drawing being dragged: laid over the whole page, in the page's own measure. */
@@ -1564,13 +1589,13 @@
  * can do instead, goes last. What still does not fit is reached by scrolling
  * the bar sideways.
  */
-@media (max-width: 1640px) {
+@media (max-width: 1680px) {
   .toolbar-hint {
     display: none;
   }
 }
 
-@media (max-width: 1500px) {
+@media (max-width: 1540px) {
   .toolbar-insert .button-label {
     display: none;
   }
@@ -1586,7 +1611,7 @@
   }
 }
 
-@media (max-width: 1340px) {
+@media (max-width: 1380px) {
   .toolbar-bar .tool-label {
     display: none;
   }
@@ -1598,7 +1623,7 @@
   }
 }
 
-@media (max-width: 1190px) {
+@media (max-width: 1230px) {
   .toolbar-bar {
     gap: var(--spacing-50);
     padding: 0 var(--spacing-100);
@@ -1614,9 +1639,15 @@
   }
 }
 
-@media (max-width: 1060px) {
+@media (max-width: 1100px) {
   .toolbar-bar {
     padding: 0 var(--spacing-50);
+  }
+
+  /* The buttons shown by their icons alone come in a little, which over a dozen of them makes room for one more. */
+  .toolbar-bar .tool,
+  .toolbar-insert {
+    width: 32px;
   }
 
   .text-style > .toolbar-divider {

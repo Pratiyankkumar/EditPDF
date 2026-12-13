@@ -1,9 +1,21 @@
 import { parseColor } from './add.ts';
-import { cornersOf, drawingPath, fitPath, inkRect, isFilled, movePath, pathBounds, type Step } from './drawing.ts';
+import {
+  cornersOf,
+  drawingPath,
+  fitPath,
+  inkRect,
+  isFilled,
+  MAX_STROKE_WIDTH,
+  MIN_STROKE_WIDTH,
+  movePath,
+  pathBounds,
+  rubOut,
+  type Step,
+} from './drawing.ts';
 import { addMark, readMatrix, readViewMatrix, writeMatrix, type Bounds, type Matrix } from './engine.ts';
 import { boundsOfRect, checkRect, ITEM_MARKS, type AddedItem, type ItemContext, type ViewRect } from './item.ts';
 import { makePath } from './path.ts';
-import { hasEnds, type DrawKind } from './shapeKinds.ts';
+import { hasEnds, isDrawn, type DrawKind } from './shapeKinds.ts';
 
 /** How little a drawing's size may change and still count as only having been moved, in PDF points. */
 const SAME_SIZE = 0.01;
@@ -61,20 +73,34 @@ export function placeDrawing(
   return boundsOfRect(view, ink);
 }
 
+/** The colour and the thickness of the pen something is drawn with. */
+export interface Look {
+  /** Written as #rrggbb. */
+  color: string;
+  /** In PDF points. */
+  width: number;
+}
+
 /**
- * Puts another path in the place of a drawing's own, in the same colour and
- * thickness, and at the same depth among what else is on the page. A path
- * cannot be changed once made, so the drawing is made again. Returns the two
- * parts of the page that now look different.
+ * Puts another path in the place of a drawing's own, at the same depth among
+ * what else is on the page, and in the same colour and thickness unless
+ * `look` gives others. A path cannot be changed once made, so the drawing is
+ * made again. Returns the two parts of the page that now look different.
  */
-function redraw(context: ItemContext, item: AddedItem & { kind: DrawKind }, path: readonly Step[]): Bounds[] {
+function redraw(
+  context: ItemContext,
+  item: AddedItem & { kind: DrawKind },
+  path: readonly Step[],
+  look?: Look,
+): Bounds[] {
   const { engine, page, viewWidth, viewHeight } = context;
   const { drawn } = item;
   if (!drawn) throw new Error('That is not a drawing');
-  const ink = inkRect(path, drawn.width);
+  const { color, width } = look ?? drawn;
+  const ink = inkRect(path, width);
   checkRect(context, item.kind, ink);
   const view = readViewMatrix(engine, page, viewWidth, viewHeight);
-  const object = makeDrawing(context, view, item.kind, drawn.color, drawn.width, path);
+  const object = makeDrawing(context, view, item.kind, color, width, path);
   if (!engine.FPDFPage_RemoveObject(page, item.handle)) {
     engine.FPDFPageObj_Destroy(object);
     throw new Error('That could not be changed');
@@ -136,4 +162,83 @@ export function moveEnds(
 ): Bounds[] {
   if (!item.drawn) throw new Error('That is not a drawing');
   return redraw(context, item, drawingPath(item.kind, ends, item.drawn.width));
+}
+
+/**
+ * The path a drawing has when its pen is made thicker or thinner. Only an
+ * arrow's changes: its head is sized by its pen. Throws if the pen is not
+ * one that can be drawn with, or is too thick for so short a line.
+ */
+export function pathWithPen(item: AddedItem & { kind: DrawKind }, width: number): Step[] {
+  if (!item.drawn) throw new Error('That is not a drawing');
+  if (!Number.isFinite(width) || width < MIN_STROKE_WIDTH || width > MAX_STROKE_WIDTH) {
+    throw new Error(`A pen can be from ${MIN_STROKE_WIDTH} to ${MAX_STROKE_WIDTH} points thick`);
+  }
+  if (hasEnds(item.kind) && item.drawn.ends) return drawingPath(item.kind, item.drawn.ends, width);
+  return item.drawn.path;
+}
+
+/**
+ * Gives a drawing another colour, another thickness of pen, or both. It
+ * stays where it is: the middle of its line does not move, so a thicker pen
+ * spreads the ink out on both sides. Returns the parts of the page that now
+ * look different.
+ */
+export function restyleDrawing(context: ItemContext, item: AddedItem & { kind: DrawKind }, look: Look): Bounds[] {
+  return redraw(context, item, pathWithPen(item, look.width), look);
+}
+
+/** A drawing the rubber touched, and the pieces of it that are left, each a path of its own. */
+export interface Rubbed {
+  item: AddedItem & { kind: DrawKind };
+  pieces: Step[][];
+}
+
+/**
+ * Finds what a rubber takes away. `rubber` is x and y in turn, the points
+ * its middle passed through, in PDF points from the top-left corner of the
+ * page as shown, and `radius` is how far it reaches from them. A freehand
+ * line loses the part that was rubbed, and what is left of it is kept as
+ * lines of their own. A line, an arrow, a box or a circle is a shape, which
+ * half of would be none, so one that is touched goes whole. Nothing but
+ * drawings is touched at all.
+ */
+export function rubbedBy(items: readonly AddedItem[], rubber: readonly number[], radius: number): Rubbed[] {
+  const rubbed: Rubbed[] = [];
+  for (const item of items) {
+    const { kind, drawn } = item;
+    if (!isDrawn(kind) || !drawn) continue;
+    // The rubber's edge has only to meet the edge of the ink, which lies half a pen from the path.
+    const left = rubOut(drawn.path, radius + drawn.width / 2, rubber);
+    if (left) rubbed.push({ item: { ...item, kind }, pieces: kind === 'pen' ? left : [] });
+  }
+  return rubbed;
+}
+
+/**
+ * Takes away what a rubber touched. Each piece left of a freehand line goes
+ * back in at the depth the line had. Returns the parts of the page that now
+ * look different.
+ */
+export function eraseDrawings(context: ItemContext, rubbed: readonly Rubbed[]): Bounds[] {
+  const { engine, page, viewWidth, viewHeight } = context;
+  const view = readViewMatrix(engine, page, viewWidth, viewHeight);
+  const areas: Bounds[] = [];
+  // From the top of the page's order down, so that the places of those still to come do not shift.
+  for (const { item, pieces } of [...rubbed].sort((a, b) => b.item.order - a.item.order)) {
+    const { drawn } = item;
+    if (!drawn) continue;
+    if (!engine.FPDFPage_RemoveObject(page, item.handle)) throw new Error('That could not be rubbed out');
+    engine.FPDFPageObj_Destroy(item.handle);
+    pieces.forEach((piece, index) => {
+      const object = makeDrawing(context, view, item.kind, drawn.color, drawn.width, piece);
+      if (!engine.FPDFPage_InsertObjectAtIndex(page, object, item.order + index)) {
+        engine.FPDFPageObj_Destroy(object);
+        throw new Error('That could not be rubbed out');
+      }
+    });
+    // Every piece lies within where the whole line was.
+    areas.push(boundsOfRect(view, item.rect));
+  }
+  return areas;
 }

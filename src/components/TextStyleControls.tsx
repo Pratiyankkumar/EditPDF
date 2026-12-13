@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TextBIcon, TextItalicIcon } from '@phosphor-icons/react';
 import type { LineEdit, LineStyle } from '../lineStyle.ts';
 import { findFamily } from '../pdf/catalogue.ts';
 import type { TextStyle } from '../pdf/protocol.ts';
 import { STROKE_WIDTHS } from '../pdf/drawing.ts';
-import { HIGHLIGHT_COLORS, isDrawTool } from '../shapeTools.ts';
+import { HIGHLIGHT_COLORS, isDrawTool, type DrawnPick } from '../shapeTools.ts';
 import { TEXT_COLORS, TEXT_SIZES, type Tool } from '../textTools.ts';
 import { FontPicker } from './FontPicker.tsx';
 import { tip } from './tip.ts';
@@ -20,6 +20,8 @@ interface Props {
   strokeWidth: number;
   /** The line being edited, if one is. While it is, these show how it looks, and change it. */
   line: LineEdit | null;
+  /** Something drawn that is chosen on a page, if anything is. While it is, the pen and the colours show how it looks, and change it. */
+  picked: DrawnPick | null;
   /** Changes some parts of the style, leaving the rest as they are. */
   onStyle(change: Partial<TextStyle>): void;
   onHighlightColor(color: string): void;
@@ -46,7 +48,8 @@ const MOVES_TO_CLOSEST = 'The line changes to the closest font the editor has';
  * text. The colour is shared with ticks, crosses and whatever is drawn. The
  * highlighter has colours of its own, shown in their place while it is in
  * hand. While a pen or a shape is in hand, the size of text gives up its
- * place to the thickness of the pen.
+ * place to the thickness of the pen. It does the same while something drawn
+ * is chosen on a page, and the pen and the colours are then that drawing's.
  */
 export function TextStyleControls({
   style,
@@ -54,6 +57,7 @@ export function TextStyleControls({
   highlightColor,
   strokeWidth,
   line,
+  picked,
   onStyle,
   onHighlightColor,
   onStrokeWidth,
@@ -69,10 +73,20 @@ export function TextStyleControls({
   const fontOff = !line && tool !== 'add-text';
   const highlighting = !line && tool === 'highlight';
   const drawing = !line && isDrawTool(tool);
-  const colorOff = !line && !(tool === 'add-text' || tool === 'tick' || tool === 'cross' || highlighting || drawing);
+  // A drawing chosen on a page. A line being edited comes first: the keyboard is in it.
+  const drawn = line ? null : picked;
+  const colorOff =
+    !line && !drawn && !(tool === 'add-text' || tool === 'tick' || tool === 'cross' || highlighting || drawing);
   const colors = highlighting ? HIGHLIGHT_COLORS : TEXT_COLORS;
-  const color = highlighting ? highlightColor : look.color;
-  const isPreset = TEXT_COLORS.some((choice) => choice.value === look.color);
+  // The colour in use that is not the highlighter's: the chosen drawing's, the line's, or that of what is added next.
+  const inColor = drawn ? drawn.color : look.color;
+  const color = highlighting ? highlightColor : inColor;
+  const isPreset = TEXT_COLORS.some((choice) => choice.value === inColor);
+  // A colour being picked for a drawing in the window the colour field opens. The drawing takes it when the window closes.
+  const [choosing, setChoosing] = useState<string | null>(null);
+  const penWidth = drawn ? drawn.width : strokeWidth;
+  // A drawing can have a pen of any thickness, so its own is offered among the usual ones.
+  const penWidths = [...new Set([...STROKE_WIDTHS, penWidth])].sort((a, b) => a - b);
   // A line in a colour of its own has that colour kept beside the ready-made ones, so it can be gone back to.
   const ownColor = line && !TEXT_COLORS.some((choice) => choice.value === line.original.color) ? line.original.color : null;
   const spare = line && ownColor !== null && customFor !== line.id ? ownColor : custom;
@@ -98,9 +112,29 @@ export function TextStyleControls({
   };
   const setColor = (value: string) => {
     if (line) onLineStyle({ color: value });
+    else if (drawn) drawn.restyle({ color: value });
     else if (highlighting) onHighlightColor(value);
     else onStyle({ color: value });
   };
+
+  // A drawing is changed in the PDF, which is too much to do for every colour the pointer passes over in the
+  // colour window. So it is given the colour the window closes on, which the browser reports as a change of its own.
+  const colorField = useRef<HTMLInputElement>(null);
+  const settleColor = useRef<(value: string) => void>(() => undefined);
+  useEffect(() => {
+    settleColor.current = (value) => {
+      setChoosing(null);
+      if (drawn && value !== drawn.color) drawn.restyle({ color: value });
+    };
+  });
+  useEffect(() => {
+    const field = colorField.current;
+    if (!field) return;
+    const settle = () => settleColor.current(field.value);
+    field.addEventListener('change', settle);
+    return () => field.removeEventListener('change', settle);
+    // The field is taken away while the highlighter is in hand, and is another one when it comes back.
+  }, [highlighting]);
 
   return (
     <div className="text-style">
@@ -120,16 +154,24 @@ export function TextStyleControls({
         />
       </div>
 
-      {drawing ? (
-        <div className="text-style-part" role="group" aria-label="How the pen draws">
+      {drawing || drawn ? (
+        <div
+          className="text-style-part"
+          role="group"
+          aria-label={drawn ? `How this ${drawn.name} is drawn` : 'How the pen draws'}
+        >
           <select
             className="field text-style-size"
             aria-label="Thickness of the pen in points"
-            {...tip('Thickness of the pen')}
-            value={strokeWidth}
-            onChange={(event) => onStrokeWidth(Number(event.target.value))}
+            {...tip(drawn ? `Thickness of this ${drawn.name}` : 'Thickness of the pen')}
+            value={penWidth}
+            onChange={(event) => {
+              const width = Number(event.target.value);
+              if (drawn) drawn.restyle({ width });
+              else onStrokeWidth(width);
+            }}
           >
-            {STROKE_WIDTHS.map((width) => (
+            {penWidths.map((width) => (
               <option key={width} value={width}>
                 {width} pt
               </option>
@@ -198,7 +240,9 @@ export function TextStyleControls({
       <div
         className={colorOff ? 'text-style-part is-off' : 'text-style-part'}
         role="group"
-        aria-label={highlighting ? 'Highlighter colour' : line ? 'Colour of this line' : 'Colour'}
+        aria-label={
+          highlighting ? 'Highlighter colour' : line ? 'Colour of this line' : drawn ? `Colour of this ${drawn.name}` : 'Colour'
+        }
         {...(colorOff ? NEEDS_COLOR_TOOL : null)}
       >
         <div className="text-style-group">
@@ -218,18 +262,21 @@ export function TextStyleControls({
           {/* A highlighter has to be pale for the text under it to read, so it is not given any colour at all. */}
           {!highlighting && (
             <input
+              ref={colorField}
               type="color"
               className={isPreset ? 'swatch-custom' : 'swatch-custom is-on'}
               aria-label="Another colour"
               {...(colorOff ? null : tip('Another colour'))}
               disabled={colorOff}
-              value={isPreset ? spare : look.color}
+              value={choosing ?? (isPreset ? spare : inColor)}
               // A click alone chooses the colour it shows; picking in the window that opens changes it.
-              onClick={() => setColor(isPreset ? spare : look.color)}
+              onClick={() => setColor(isPreset ? spare : inColor)}
               onChange={(event) => {
                 setCustom(event.target.value);
                 setCustomFor(line?.id ?? null);
-                setColor(event.target.value);
+                // A drawing waits for the window to close on a colour.
+                if (drawn) setChoosing(event.target.value);
+                else setColor(event.target.value);
               }}
             />
           )}

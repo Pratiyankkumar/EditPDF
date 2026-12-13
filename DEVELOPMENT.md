@@ -130,7 +130,20 @@ The pencil draws freehand, and the Shapes menu (`src/components/ShapeMenu.tsx`) 
 7. On screen a drawing is taken hold of by its line and not by its box: the box lets the pointer through, and a wide unseen copy of the line inside it takes the press (`.item-line` in `src/App.css`). So text inside a box or under an arrow can still be clicked. A box and a circle stretch to any proportions, a freehand line keeps its own, and a line or an arrow has a handle on each end instead of corners (`moveItemEnds`). While one is dragged, `src/components/DrawnGhost.tsx` draws where it will go.
 8. With Shift held, a line or an arrow snaps to steps of 45°, and a box or a circle is kept square or round (`src/components/drag.ts` passes the key on).
 
-The colour and thickness of a drawing are set when it is made and cannot be changed afterwards. The pen can be 1 to 12 points thick in the toolbar; the PDF layer takes 0.25 to 40.
+9. While a drawing is chosen with Edit text, the pen and the colours in the toolbar are its own (`DrawnPick` in `src/shapeTools.ts`), and changing them makes the object afresh at the same depth (`restyleDrawing`). The middle of its line stays where it is, so a thicker pen spreads on both sides, and an arrow gets a head to suit its new pen. A pen too thick for the page's edge, or for so short a line, is turned away before anything is changed. A colour picked in the browser's colour window is applied when the window closes, not for every colour the pointer passes over.
+
+The pen can be 1 to 12 points thick in the toolbar; the PDF layer takes 0.25 to 40.
+
+## How the eraser works
+
+The eraser rubs out what the pencil and the shapes drew, and nothing else on the page.
+
+1. On screen it is a circle 18 pixels across at any zoom (`ERASER_SIZE`), so zooming in rubs more finely. The page takes the way its middle went, in PDF points, and shows it as a pale band until the PDF has caught up (`src/components/RubberTrail.tsx`).
+2. `rubOut` in `src/pdf/drawing.ts` does the geometry, and knows nothing of PDFium. It walks each line and curve of a path a point at a time, finds the places that come within reach of where the eraser went, and then closes in on where the eraser's edge crossed. What is left is returned as pieces. Each piece keeps the very lines and curves it had: a curve is cut in two exactly, not redrawn as short lines. A piece under 0.6 of a point long is a crumb, and is dropped.
+3. The reach is the eraser's radius and half the pen, so the ink of a piece ends where the eraser's edge was.
+4. A freehand line that is touched is taken off the page, and each piece left of it goes back in as a freehand line of its own, in the same colour and thickness, at the depth the whole line had (`eraseDrawings` in `src/pdf/draw.ts`). A line, an arrow, a box or a circle that is touched goes whole: half an arrow is not an arrow. Only the line of a box counts, not its inside.
+5. One rub is one change to the page and one step for undo, however many drawings it went through. A rub that touches no drawing changes nothing and leaves no step. The first time that happens over text or something else that was added, the editor says what the eraser is for.
+6. Whiteout used to be shown with a rubber. It is now a brush, and the rubber is the eraser's.
 
 ## How signing works
 

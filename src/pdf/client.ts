@@ -163,6 +163,27 @@ export class PdfClient {
     });
   }
 
+  /** Gives something drawn another colour, another thickness of pen in PDF points, or both. */
+  restyleItem(
+    pageIndex: number,
+    itemId: number,
+    revision: number,
+    look: { color?: string; width?: number },
+    zoom: number,
+    pixelRatio: number,
+  ) {
+    return this.send<'restyleItem'>({ type: 'restyleItem', pageIndex, itemId, revision, ...look, zoom, pixelRatio });
+  }
+
+  /**
+   * Rubs out what was drawn where a rubber went. `points` are x and y in
+   * turn, in PDF points from the page's top-left corner, and `radius` is how
+   * far the rubber reaches from them.
+   */
+  erase(pageIndex: number, points: number[], radius: number, zoom: number, pixelRatio: number) {
+    return this.send<'erase'>({ type: 'erase', pageIndex, points, radius, zoom, pixelRatio });
+  }
+
   /** Takes an image or a shape off its page. */
   removeItem(pageIndex: number, itemId: number, revision: number, zoom: number, pixelRatio: number) {
     return this.send<'removeItem'>({ type: 'removeItem', pageIndex, itemId, revision, zoom, pixelRatio });

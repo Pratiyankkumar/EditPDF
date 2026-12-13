@@ -11,6 +11,7 @@ import {
 import { HOME_URL } from '../links.ts';
 import type { LineEdit, LineStyle } from '../lineStyle.ts';
 import type { HistoryState, TextStyle } from '../pdf/protocol.ts';
+import type { DrawnPick } from '../shapeTools.ts';
 import type { Tool } from '../textTools.ts';
 import { Logo } from './Logo.tsx';
 import { TextStyleControls } from './TextStyleControls.tsx';
@@ -37,6 +38,8 @@ interface Props {
   strokeWidth: number;
   /** The line being edited, if one is, with the look chosen for it. */
   line: LineEdit | null;
+  /** Something drawn that is chosen on a page, if anything is. */
+  picked: DrawnPick | null;
   onTool(tool: Tool): void;
   /** Called to choose an image file to put on a page. */
   onAddImage(): void;
@@ -72,6 +75,7 @@ const HINTS: Record<Tool, string> = {
   arrow: 'Drag towards what the arrow should point at. Hold Shift to keep it level, upright or at 45°.',
   rect: 'Drag to draw a box. Hold Shift for a square.',
   ellipse: 'Drag to draw a circle. Hold Shift to keep it perfectly round.',
+  eraser: 'Rub over what you drew to take it away. Press Esc when you are done.',
 };
 /** Said in their place while a line is being edited. */
 const EDITING_HINT = 'Type your change, or pick a font, size or colour for this line. Press Enter to keep it.';
@@ -95,6 +99,7 @@ export function Toolbar({
   highlightColor,
   strokeWidth,
   line,
+  picked,
   onTool,
   onAddImage,
   onSign,
@@ -113,7 +118,11 @@ export function Toolbar({
   const downloaded = !unsaved && history.canUndo;
   const openLabel = opening ? 'Opening…' : 'Open another';
   const downloadLabel = saving ? 'Preparing…' : 'Download PDF';
-  const hint = line ? EDITING_HINT : HINTS[tool];
+  const hint = line
+    ? EDITING_HINT
+    : picked
+      ? `Drag the ${picked.name} to move it, or pick another colour or thickness for it.`
+      : HINTS[tool];
 
   return (
     <header className="toolbar">
@@ -235,6 +244,7 @@ export function Toolbar({
           highlightColor={highlightColor}
           strokeWidth={strokeWidth}
           line={line}
+          picked={picked}
           onStyle={onTextStyle}
           onHighlightColor={onHighlightColor}
           onStrokeWidth={onStrokeWidth}

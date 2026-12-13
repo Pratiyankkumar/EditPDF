@@ -3,6 +3,7 @@ import {
   CursorTextIcon,
   EraserIcon,
   HighlighterIcon,
+  PaintBrushBroadIcon,
   PencilSimpleIcon,
   TextTIcon,
   XIcon,
@@ -34,7 +35,8 @@ const TOOLS: readonly ToolChoice[] = [
     id: 'whiteout',
     label: 'Whiteout',
     about: 'Drag over something to cover it. It is hidden, not deleted from the file.',
-    Icon: EraserIcon,
+    // A brush of correction fluid. The rubber is kept for the tool that rubs out.
+    Icon: PaintBrushBroadIcon,
     iconOnly: true,
   },
   {
@@ -75,6 +77,16 @@ export function ToolSwitch({ tool, onTool }: Props) {
         </button>
       ))}
       <ShapeMenu tool={tool} onTool={onTool} />
+      <button
+        type="button"
+        className={tool === 'eraser' ? 'tool is-icon is-active' : 'tool is-icon'}
+        aria-pressed={tool === 'eraser'}
+        aria-label="Eraser"
+        {...tip('Eraser', 'Rub over what you drew to take it away')}
+        onClick={() => onTool('eraser')}
+      >
+        <EraserIcon size={18} weight="bold" aria-hidden="true" />
+      </button>
     </div>
   );
 }
