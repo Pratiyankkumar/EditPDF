@@ -40,6 +40,10 @@ npm run build -- --base /EditPDF/
 npx vite preview --base /EditPDF/
 ```
 
+The build is also given the site's full address, in `SITE_ORIGIN`. With it, the build writes `sitemap.xml` (the list of pages, for search engines) and `robots.txt` (which says where that list is). Add a page to `PAGES` in `vite.config.ts` when the site gets one.
+
+`public/google050ade98bd565c8e.html` proves to Google Search Console that the site is ours. Search Console shows what people searched for to find the site. It reads nothing from visitors and puts nothing on the pages, so the site still has no cookies and no analytics. Leave the file where it is: Google checks for it now and then, and stops showing the figures if it is gone.
+
 ## The pictures of the editor
 
 Three pictures show the editor at work, and all three are made by scripts, so they can be made again when the editor changes how it looks:
