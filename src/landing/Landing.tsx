@@ -2,10 +2,18 @@ import {
   ArrowCounterClockwiseIcon,
   ArrowRightIcon,
   CheckIcon,
+  CheckSquareIcon,
+  CursorTextIcon,
   GithubLogoIcon,
+  HighlighterIcon,
+  ImageIcon,
   LockKeyIcon,
+  PaintBrushBroadIcon,
+  PencilSimpleIcon,
   ShieldCheckIcon,
+  SignatureIcon,
   TextAaIcon,
+  TextTIcon,
 } from '@phosphor-icons/react';
 import { useEffect, useRef } from 'react';
 import '../styles/base.css';
@@ -14,6 +22,7 @@ import { Logo } from '../components/Logo.tsx';
 import { EDITOR_URL } from '../links.ts';
 import {
   BENEFITS,
+  FEATURES,
   LICENCE_URL,
   PROMISES,
   QUESTIONS,
@@ -25,6 +34,18 @@ import editorScreenshot from './editor-screenshot.webp';
 import { Nav } from './Nav.tsx';
 import { Questions } from './Questions.tsx';
 import { TaglineReveal } from './TaglineReveal.tsx';
+
+// One icon per feature, in the order the features are written. They are the icons of the editor's own toolbar.
+const FEATURE_ICONS = [
+  CursorTextIcon,
+  TextTIcon,
+  SignatureIcon,
+  ImageIcon,
+  HighlighterIcon,
+  PencilSimpleIcon,
+  PaintBrushBroadIcon,
+  CheckSquareIcon,
+];
 
 // One icon per benefit, in the order the benefits are written.
 const BENEFIT_ICONS = [LockKeyIcon, TextAaIcon, ShieldCheckIcon, ArrowCounterClockwiseIcon];
@@ -80,8 +101,8 @@ export function Landing() {
             without uploading it
           </h1>
           <p className="lp-hero-lead title-2" data-reveal>
-            EditPDF rewrites the words already on the page and keeps the original font when it can. Everything runs
-            in your browser, so your file never leaves your device.
+            EditPDF rewrites the words already on the page, and lets you sign, highlight and draw on it too.
+            Everything runs in your browser, so your file never leaves your device.
           </p>
           <div className="lp-hero-actions" data-reveal>
             <StartLink />
@@ -101,6 +122,31 @@ export function Landing() {
         </section>
 
         <TaglineReveal lines={TAGLINE} />
+
+        <section id="what-it-does" className="lp-section lp-container" aria-labelledby="features-title">
+          <div className="lp-section-head" data-reveal>
+            <h2 id="features-title" className="lp-section-title">
+              Fix it, sign it, mark it up
+            </h2>
+            <p className="lp-section-lead body-3">
+              Most PDF jobs are small ones. These are the tools EditPDF has for them today.
+            </p>
+          </div>
+          <ul className="lp-features">
+            {FEATURES.map((feature, index) => {
+              const Icon = FEATURE_ICONS[index];
+              return (
+                <li key={feature.title} className="lp-feature" data-reveal>
+                  <span className="lp-feature-icon" aria-hidden="true">
+                    <Icon size={20} />
+                  </span>
+                  <h3 className="title-3">{feature.title}</h3>
+                  <p className="body-6">{feature.detail}</p>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
 
         <section className="lp-section lp-container" aria-labelledby="benefits-title">
           <div className="lp-section-head" data-reveal>
@@ -130,7 +176,7 @@ export function Landing() {
         <section id="how-it-works" className="lp-section lp-container" aria-labelledby="steps-title">
           <div className="lp-section-head" data-reveal>
             <h2 id="steps-title" className="lp-section-title">
-              Open, type, download
+              Open, edit, download
             </h2>
           </div>
           <ol className="lp-steps">

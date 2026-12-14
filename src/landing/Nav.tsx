@@ -4,6 +4,7 @@ import { EDITOR_URL } from '../links.ts';
 import { REPOSITORY_URL } from './content.ts';
 
 const LINKS = [
+  { label: 'What it does', href: '#what-it-does' },
   { label: 'How it works', href: '#how-it-works' },
   { label: 'Questions', href: '#questions' },
   { label: 'GitHub', href: REPOSITORY_URL },
