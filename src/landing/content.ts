@@ -11,6 +11,47 @@ export const TAGLINE: string[] = [
   'Everything else on the page stays exactly where it was.',
 ];
 
+export interface Feature {
+  title: string;
+  detail: string;
+}
+
+/** What the editor can do, a tool at a time. Kept short: the page is a glance, the README has the rest. */
+export const FEATURES: Feature[] = [
+  {
+    title: 'Edit the text',
+    detail: 'Click a line and type. Give it another font, size or colour if you like.',
+  },
+  {
+    title: 'Add text',
+    detail: 'Type anywhere on the page, in one of ten fonts.',
+  },
+  {
+    title: 'Sign',
+    detail: 'Draw your signature or type your name. It is made on your device.',
+  },
+  {
+    title: 'Add images',
+    detail: 'Drop in a logo, a photo or a scan, then move and resize it.',
+  },
+  {
+    title: 'Highlight',
+    detail: 'Mark a line in yellow, green, pink or blue. The text shows through.',
+  },
+  {
+    title: 'Draw',
+    detail: 'A pen, lines, arrows, boxes and circles, with an eraser for slips.',
+  },
+  {
+    title: 'Cover up',
+    detail: 'Hide a part of the page under a patch the colour of the paper, then type over it.',
+  },
+  {
+    title: 'Tick and cross',
+    detail: 'Fill in a checkbox or mark a list with one click.',
+  },
+];
+
 export interface Benefit {
   title: string;
   detail: string;
@@ -49,8 +90,8 @@ export const STEPS: Step[] = [
     detail: 'Choose a file or drop it on the page. It opens in your browser and goes nowhere else.',
   },
   {
-    title: 'Click a line and type',
-    detail: 'Every line of text can be clicked. Press Enter to keep the change or Esc to cancel it.',
+    title: 'Make your changes',
+    detail: 'Click any line of text and type. Or pick a tool to add text, sign, highlight or draw.',
   },
   {
     title: 'Download the result',
@@ -89,9 +130,19 @@ export const QUESTIONS: Question[] = [
       'Usually. EditPDF keeps the original font whenever that font contains the letters you type. Many PDFs only carry the letters they already use, so when one is missing the line is redrawn in a close match and the editor tells you.',
   },
   {
+    question: 'Can I sign a PDF with it?',
+    answer:
+      'Yes. Draw your signature with a mouse, a finger or a pen, or type your name and have it written out by hand. It goes on the page as a picture of your signature. It is not a digital signature backed by a certificate, which some organisations ask for.',
+  },
+  {
+    question: 'Does covering something up delete it?',
+    answer:
+      'No. Whiteout hides a part of the page under a patch, but the text under it is still in the file, where it can be searched for or uncovered. Do not use it to hide private details such as an account number.',
+  },
+  {
     question: 'What can it not do yet?',
     answer:
-      'It edits one line at a time and does not push the following text along, so a much longer replacement can run into its neighbour. Scanned pages are pictures and have no text to edit. Password protected files need the password removed first. On a few pages a change cannot be saved safely, and the editor locks that page instead of risking damage.',
+      'It cannot delete, rotate or reorder pages, or fill in the fields of a form. It edits one line at a time and does not push the following text along, so a much longer replacement can run into its neighbour. Scanned pages are pictures and have no text to edit. Password protected files need the password removed first. On a few pages a change cannot be saved safely, and the editor locks that page instead of risking damage.',
   },
   {
     question: 'Can I undo a change?',

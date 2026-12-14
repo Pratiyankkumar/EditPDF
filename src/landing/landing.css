@@ -420,6 +420,37 @@
   color: var(--ink-muted);
 }
 
+/* What it does: the tools, set out plainly with no cards, so they read as a list and not as more claims. */
+
+.lp-features {
+  display: grid;
+  gap: var(--spacing-300);
+}
+
+/* On a narrow screen the icon sits beside the words, which keeps eight tools from being a long scroll. */
+.lp-feature {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--spacing-50) var(--spacing-200);
+  align-content: start;
+}
+
+.lp-feature-icon {
+  display: inline-flex;
+  grid-row: span 2;
+  align-items: center;
+  justify-content: center;
+  width: var(--spacing-500);
+  height: var(--spacing-500);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--accent);
+}
+
+.lp-feature p {
+  color: var(--ink-muted);
+}
+
 /* Benefits */
 
 .lp-benefits {
@@ -655,6 +686,21 @@
   .lp-hero-title {
     font: var(--heading-3);
   }
+
+  .lp-features {
+    grid-template-columns: repeat(2, 1fr);
+    gap: var(--spacing-400) var(--spacing-300);
+  }
+
+  /* With room for two across, the icon goes above the words. */
+  .lp-feature {
+    grid-template-columns: 1fr;
+  }
+
+  .lp-feature-icon {
+    grid-row: auto;
+    margin-bottom: var(--spacing-75);
+  }
 }
 
 /* Wider screens */
@@ -697,6 +743,11 @@
 
   .lp-section-title {
     font: var(--heading-3);
+  }
+
+  .lp-features {
+    grid-template-columns: repeat(4, 1fr);
+    gap: var(--spacing-500) var(--spacing-400);
   }
 
   .lp-benefits {
