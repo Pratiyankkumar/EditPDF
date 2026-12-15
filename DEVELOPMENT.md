@@ -181,6 +181,17 @@ The last signature is kept in memory for as long as the tab is open, and the win
 
 This is a picture of a signature. It is not a digital signature with a certificate, and the file is not sealed against later changes.
 
+## On a phone
+
+Nothing is built twice for a phone: it is the same editor, laid out and handled a little differently.
+
+1. **The toolbar.** Up to 600px wide the toolbar is three rows instead of two, by CSS alone (`src/App.css`): the file name with undo, redo, open and download; then the tools; then the look of the text. The last two rows scroll sideways, and a row with more to show fades at that end (`src/components/scrollEdges.ts` marks the row, the CSS fades it). Image and Sign come first in the tools row, since they are what a phone is most used for. The zoom buttons are left out, as two fingers do that.
+2. **Pinching.** The browser's own pinch would enlarge the toolbar along with the page, so it is switched off: `touch-action: pan-x pan-y` on the root (`src/index.css`) and the scale limits in the viewport tag (`editor/index.html`). The lower limit is there as well because mobile Chrome otherwise widens the window when a page is zoomed past its edge, and the toolbar with it. Two fingers on the pages are followed by `src/pinch.ts`. While they are down the pages are only stretched with a CSS transform, which costs nothing. When they lift, the zoom is set once, and `App.tsx` scrolls the window so that the spot between the fingers is still between them. A finger that had begun to draw or drag gives that up when the second one lands (`giveUpDrag` in `src/components/drag.ts`).
+3. **How sharp a page is drawn.** A phone screen has three pixels to a point, and a page pinched to four times its size would need a picture too large for a phone's memory. On a screen worked by touch a page is drawn with at most eight million pixels (`pixelRatioFor` in `src/zoom.ts`). Screens worked by a mouse are drawn as before.
+4. **Fingers.** Under `pointer: coarse` the lines of text, the handles of what was added and the handle of new text take presses a little beyond their edges. One finger on the page scrolls it, in both directions once it is zoomed in. A line that came with the PDF shows its handle only under a pointer, so it cannot be moved by touch yet.
+
+This was tried in Chrome set up as a phone, with real touch events, not on every phone there is. Safari on an iPhone is the one to try by hand after a change here.
+
 ## Tips on hover
 
 Resting the pointer on a button, or reaching it with the keyboard, shows its name in a small label, and for some a line about what it does. One component serves the whole editor (`src/components/Tips.tsx`): a control only carries the attributes from `tip()` in `src/components/tip.ts`. The browser's own `title` tooltips are slow to appear and cannot be styled, so they are kept only for text that has been cut short, such as a long file name.

@@ -65,7 +65,7 @@ Saving a change means rewriting the whole page, and on some PDFs that can alter 
 - Images that came with the PDF cannot be moved or removed, only the ones added here.
 - A signature added here is a picture of your signature. It is not a digital signature backed by a certificate, which some organisations ask for.
 - A signature is forgotten when you close or reload the tab. It is not stored anywhere.
-- The editor is built for a laptop or desktop screen, not a phone.
+- Phone support is new. Pinch with two fingers to zoom, tap a line to edit it, and drag what you added by its handles. A line that came with the PDF cannot be moved with a finger yet, only with a mouse. If something misbehaves on your phone, please open an issue.
 
 ## What is planned
 

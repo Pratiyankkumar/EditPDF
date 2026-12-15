@@ -20,11 +20,26 @@
   /* The toolbar has two rows: the document's own, and the bar of tools for working on its pages. */
   --toolbar-main-height: 56px;
   --toolbar-tools-height: 48px;
-  --toolbar-height: calc(var(--toolbar-main-height) + var(--toolbar-tools-height));
+  /* On a phone, how what the tools add looks has a third row to itself. */
+  --toolbar-style-height: 0px;
+  --toolbar-height: calc(var(--toolbar-main-height) + var(--toolbar-tools-height) + var(--toolbar-style-height));
 
   color: var(--color-text);
   background: var(--color-canvas);
   -webkit-font-smoothing: antialiased;
+  /*
+   * Two fingers on the pages make the pages larger, and leave the toolbar the
+   * size it is (`src/pinch.ts`). The browser's own pinch, which enlarges the
+   * toolbar off the screen with them, is switched off. One finger still scrolls.
+   */
+  touch-action: pan-x pan-y;
+}
+
+@media (max-width: 600px) {
+  :root {
+    --toolbar-main-height: 48px;
+    --toolbar-style-height: 44px;
+  }
 }
 
 /* The editor's type is set here, not on the root, so that 1rem stays 16px for the type styles. */

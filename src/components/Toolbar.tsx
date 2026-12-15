@@ -14,6 +14,7 @@ import type { HistoryState, TextStyle } from '../pdf/protocol.ts';
 import type { DrawnPick } from '../shapeTools.ts';
 import type { Tool } from '../textTools.ts';
 import { Logo } from './Logo.tsx';
+import { useScrollEdges } from './scrollEdges.ts';
 import { TextStyleControls } from './TextStyleControls.tsx';
 import { tip } from './tip.ts';
 import { ToolSwitch } from './ToolSwitch.tsx';
@@ -86,6 +87,10 @@ const EDITING_HINT = 'Type your change, or pick a font, size or colour for this 
  * everything that works on the pages, in groups, and every group is always
  * there: undo and redo, how large the pages are shown, the tools and what
  * can be added in one go (an image, a signature), and how what is added looks.
+ *
+ * On a phone the same parts are laid out in three rows, in `App.css`: undo and
+ * redo go up into the first, the tools have the second, and how what is added
+ * looks has the third.
  */
 export function Toolbar({
   fileName,
@@ -123,6 +128,9 @@ export function Toolbar({
     : picked
       ? `Drag the ${picked.name} to move it, or pick another colour or thickness for it.`
       : HINTS[tool];
+  // Whichever of these scrolls sideways fades out at the side that has more: the whole bar, or on a phone the row of tools.
+  const bar = useScrollEdges<HTMLDivElement>();
+  const tools = useScrollEdges<HTMLDivElement>();
 
   return (
     <header className="toolbar">
@@ -180,7 +188,7 @@ export function Toolbar({
         </div>
       </div>
 
-      <div className="toolbar-bar">
+      <div ref={bar} className="toolbar-bar">
         <div className="toolbar-history" role="group" aria-label="Undo and redo">
           <button
             type="button"
@@ -208,7 +216,7 @@ export function Toolbar({
         <ZoomControl zoom={zoom} onZoom={onZoom} onFit={onFit} />
         <span className="toolbar-divider" aria-hidden="true" />
 
-        <div className="toolbar-tools">
+        <div ref={tools} className="toolbar-tools">
           <ToolSwitch tool={tool} onTool={onTool} />
           <button
             type="button"

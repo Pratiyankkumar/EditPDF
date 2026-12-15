@@ -175,6 +175,8 @@ export function RunEditor({ run, background, original, style, busy, onCommit, on
       aria-label="Edit text"
       spellCheck={false}
       autoComplete="off"
+      // What the key that keeps the line says on a phone's keyboard.
+      enterKeyHint="done"
       onChange={(event) => setValue(event.target.value)}
       onKeyDown={handleKeyDown}
       // The keyboard moving on to something else finishes the line too, unless it is to one of the controls for its look.

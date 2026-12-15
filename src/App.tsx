@@ -11,12 +11,13 @@ import type { LineEdit, LineStyle } from './lineStyle.ts';
 import { describeError, IMAGE_NEEDS_DOCUMENT, IMAGE_UNREADABLE, type Notice } from './messages.ts';
 import { PdfClient } from './pdf/client.ts';
 import { DEFAULT_STROKE_WIDTH } from './pdf/drawing.ts';
+import { endPinch, usePinch, type ScreenPoint } from './pinch.ts';
 import type { HistoryState, PageSize, TextStyle } from './pdf/protocol.ts';
 import { DEFAULT_HIGHLIGHT_COLOR, type DrawnPick } from './shapeTools.ts';
 import { toPreparedImage, type Signature } from './signatureImage.ts';
 import { DEFAULT_TEXT_STYLE, type Tool } from './textTools.ts';
 import { loadWebFont } from './webFonts.ts';
-import { fitZoom } from './zoom.ts';
+import { fitZoom, pixelRatioFor, TOUCH_PAGE_PIXELS, zoomLimits } from './zoom.ts';
 
 interface OpenDocument {
   /** Changes with every opened file, so pages from a previous file are discarded. */
@@ -24,7 +25,8 @@ interface OpenDocument {
   name: string;
   pages: PageSize[];
   zoom: number;
-  pixelRatio: number;
+  /** How many pixels the screen had to a CSS pixel when the file was opened. */
+  screenRatio: number;
 }
 
 /** The latest undo or redo: `version` counts them, `pageIndex` is the page it changed, or -1. */
@@ -43,6 +45,8 @@ interface ZoomAnchor {
   share: number;
   /** Where the spot sits on screen, in pixels from the top of the window. */
   screenY: number;
+  /** The same from side to side, when the spot is one that fingers were on: a share of the page's width, and pixels from the left of the window. */
+  across?: { share: number; screenX: number };
 }
 
 /** Where a new image is to go: which page, and where on it, in PDF points from the page's top-left corner. */
@@ -52,6 +56,11 @@ interface ImageTarget {
 }
 
 let nextIncomingId = 1;
+
+/** True on a phone or a tablet, where a finger is what points. */
+const TOUCH_SCREEN = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+/** Two zooms closer than this are the same zoom. */
+const SAME_ZOOM = 0.001;
 
 let sharedClient: PdfClient | undefined;
 
@@ -70,6 +79,25 @@ function findZoomAnchor(pageCount: number): ZoomAnchor | null {
     if (box && box.bottom > screenY) return { pageIndex, share: (screenY - box.top) / box.height, screenY };
   }
   return null;
+}
+
+/** Finds the part of the document under a point of the window, or nearest to it: where two fingers were lifted. */
+function findAnchorAt(pageCount: number, at: ScreenPoint): ZoomAnchor | null {
+  let nearest: { pageIndex: number; box: DOMRect; away: number } | null = null;
+  for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
+    const box = document.getElementById(pageElementId(pageIndex))?.getBoundingClientRect();
+    if (!box) continue;
+    const away = Math.max(box.top - at.y, at.y - box.bottom, 0);
+    if (!nearest || away < nearest.away) nearest = { pageIndex, box, away };
+  }
+  if (!nearest) return null;
+  const { pageIndex, box } = nearest;
+  return {
+    pageIndex,
+    share: (at.y - box.top) / box.height,
+    screenY: at.y,
+    across: { share: (at.x - box.left) / box.width, screenX: at.x },
+  };
 }
 
 /**
@@ -128,6 +156,7 @@ function editedFileName(name: string): string {
 export default function App() {
   const client = getClient();
   const fileInput = useRef<HTMLInputElement>(null);
+  const pagesElement = useRef<HTMLElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
   const [openDocument, setOpenDocument] = useState<OpenDocument | null>(null);
@@ -167,7 +196,7 @@ export default function App() {
           name,
           pages,
           zoom: fitZoom(pages, window.innerWidth),
-          pixelRatio: Math.min(3, Math.max(1, window.devicePixelRatio || 1)),
+          screenRatio: window.devicePixelRatio || 1,
         });
         setHistory(opened);
         setSavedStateId(opened.stateId);
@@ -281,7 +310,8 @@ export default function App() {
       link.href = url;
       link.download = editedFileName(openDocument.name);
       link.click();
-      URL.revokeObjectURL(url);
+      // Not at once: a phone asks before it downloads, and must still find the file there when the answer is yes.
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       setSavedStateId(stateId);
     } catch (error) {
       setNotice({ kind: 'error', text: describeError(error) });
@@ -390,6 +420,16 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [unsaved]);
 
+  // On a touch screen a page zoomed far in is drawn with fewer pixels than the screen could show, to spare its memory.
+  const pixelRatio = openDocument
+    ? pixelRatioFor(
+        openDocument.pages,
+        openDocument.zoom,
+        openDocument.screenRatio,
+        TOUCH_SCREEN ? TOUCH_PAGE_PIXELS : undefined,
+      )
+    : 1;
+
   const chooseFile = () => fileInput.current?.click();
   const chooseImage = () => imageInput.current?.click();
 
@@ -401,13 +441,47 @@ export default function App() {
     zoomAnchor.current = findZoomAnchor(openDocument.pages.length);
     setOpenDocument({ ...openDocument, zoom });
   };
+  /** Scrolls the window so that the spot is where it was on screen, now that the pages are laid out again. */
+  const keepInPlace = (anchor: ZoomAnchor | null) => {
+    // Until now the pages were shown as two fingers left them, if that is what changed the zoom.
+    endPinch(pagesElement.current);
+    const box = anchor && document.getElementById(pageElementId(anchor.pageIndex))?.getBoundingClientRect();
+    if (!anchor || !box) return;
+    const { across } = anchor;
+    window.scrollBy(
+      across ? box.left + box.width * across.share - across.screenX : 0,
+      box.top + box.height * anchor.share - anchor.screenY,
+    );
+  };
   const zoom = openDocument?.zoom;
   useLayoutEffect(() => {
     const anchor = zoomAnchor.current;
     zoomAnchor.current = null;
-    const box = anchor && document.getElementById(pageElementId(anchor.pageIndex))?.getBoundingClientRect();
-    if (anchor && box) window.scrollBy(0, box.top + box.height * anchor.share - anchor.screenY);
+    keepInPlace(anchor);
   }, [zoom]);
+
+  // Two fingers on the pages make them larger or smaller, and carry them about, as on any touch screen.
+  usePinch(pagesElement, hasDocument, {
+    limits: () => {
+      if (!openDocument) return { least: 1, most: 1 };
+      const { smallest, largest } = zoomLimits(openDocument.pages, window.innerWidth);
+      // A page already outside the limits, as after the phone is turned on its side, is not forced back by a touch.
+      return { least: Math.min(1, smallest / openDocument.zoom), most: Math.max(1, largest / openDocument.zoom) };
+    },
+    onPinch: (scale, at) => {
+      if (!openDocument) return;
+      // Measured while the pages are still shown as the fingers left them.
+      const anchor = findAnchorAt(openDocument.pages.length, at);
+      const next = openDocument.zoom * scale;
+      if (Math.abs(next - openDocument.zoom) < SAME_ZOOM) {
+        // Carried about and no more: the pages are as large as they were, and only the window is scrolled.
+        keepInPlace(anchor);
+        return;
+      }
+      zoomAnchor.current = anchor;
+      setOpenDocument({ ...openDocument, zoom: next });
+    },
+  });
 
   return (
     <div className="app">
@@ -460,7 +534,7 @@ export default function App() {
             onOpenAnother={chooseFile}
             onDownload={() => void download()}
           />
-          <main className="pages">
+          <main ref={pagesElement} className="pages">
             {openDocument.pages.map((size, pageIndex) => (
               <PageView
                 key={`${openDocument.generation}-${pageIndex}`}
@@ -469,7 +543,7 @@ export default function App() {
                 pageCount={openDocument.pages.length}
                 size={size}
                 zoom={openDocument.zoom}
-                pixelRatio={openDocument.pixelRatio}
+                pixelRatio={pixelRatio}
                 version={step.version}
                 changedByLatestStep={step.pageIndex === pageIndex}
                 tool={tool}

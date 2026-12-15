@@ -152,7 +152,7 @@ export const QUESTIONS: Question[] = [
   {
     question: 'Does it work on a phone?',
     answer:
-      'This page does, but the editor is built for a laptop or desktop screen for now. Clicking small lines of text needs a pointer and some room.',
+      'Yes. Pinch with two fingers to zoom in, then tap a line to edit it. Signing, drawing and adding text or images all work with a finger. Moving a line that came with the PDF still needs a mouse, and a bigger screen is more comfortable for long work.',
   },
   {
     question: 'I found a problem. Where do I report it?',
