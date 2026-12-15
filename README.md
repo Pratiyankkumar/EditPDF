@@ -23,6 +23,7 @@ There is no account, no watermark and nothing to install.
 - **Draws.** Pick the pencil and draw freehand with a mouse, a finger or a pen. Or pick a line, an arrow, a box or a circle from Shapes and drag it out. Choose the colour and how thick the pen is. What you draw is saved as real lines, so it stays sharp however far the page is zoomed.
 - **Rubs out.** Pick the eraser and rub over a freehand line to take away just that part of it. A line, an arrow, a box or a circle goes whole when the eraser touches it. Nothing else on the page is touched.
 - **Undoes anything.** Step back one change at a time, or redo it.
+- **Works on a phone.** Pinch with two fingers to zoom in, tap a line to edit it, and sign with your finger.
 
 ## Your file stays with you
 
@@ -65,7 +66,7 @@ Saving a change means rewriting the whole page, and on some PDFs that can alter 
 - Images that came with the PDF cannot be moved or removed, only the ones added here.
 - A signature added here is a picture of your signature. It is not a digital signature backed by a certificate, which some organisations ask for.
 - A signature is forgotten when you close or reload the tab. It is not stored anywhere.
-- Phone support is new. Pinch with two fingers to zoom, tap a line to edit it, and drag what you added by its handles. A line that came with the PDF cannot be moved with a finger yet, only with a mouse. If something misbehaves on your phone, please open an issue.
+- On a phone, a line that came with the PDF cannot be moved with a finger yet, only edited. Moving it needs a mouse.
 
 ## What is planned
 
