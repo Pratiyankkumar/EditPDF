@@ -114,6 +114,45 @@
   background: var(--surface);
 }
 
+/* The way to the launch on Product Hunt: their mark, and two lines of words beside it. */
+
+.lp-hunt {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-100);
+  padding: var(--spacing-75) var(--spacing-200) var(--spacing-75) var(--spacing-100);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--page);
+  color: var(--ink);
+  text-align: left;
+  text-decoration: none;
+  transition:
+    background-color var(--duration-hover) var(--ease-out),
+    border-color var(--duration-hover) var(--ease-out);
+}
+
+.lp-hunt:hover {
+  /* The colour of Product Hunt's mark. */
+  border-color: #da552f;
+  background: var(--surface);
+}
+
+.lp-hunt svg {
+  flex-shrink: 0;
+}
+
+.lp-hunt-words {
+  display: flex;
+  flex-direction: column;
+}
+
+.lp-hunt-lead {
+  color: var(--ink-muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 /* Navigation: a compact bar that floats clear of the top edge. */
 
 .lp-nav-shell {

@@ -4,6 +4,8 @@
 export const REPOSITORY_URL = 'https://github.com/Pratiyankkumar/EditPDF';
 export const LICENCE_URL = `${REPOSITORY_URL}/blob/main/LICENSE`;
 export const ISSUES_URL = `${REPOSITORY_URL}/issues`;
+/** Where EditPDF is launched on Product Hunt. */
+export const PRODUCT_HUNT_URL = 'https://www.producthunt.com/posts/editpdf-2';
 
 /** The core promise, one sentence per line so the lines break where the thought does. */
 export const TAGLINE: string[] = [

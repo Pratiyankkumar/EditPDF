@@ -24,6 +24,7 @@ import {
   BENEFITS,
   FEATURES,
   LICENCE_URL,
+  PRODUCT_HUNT_URL,
   PROMISES,
   QUESTIONS,
   REPOSITORY_URL,
@@ -82,6 +83,27 @@ function StartLink() {
   );
 }
 
+/**
+ * A way to the launch on Product Hunt. It is drawn here, not loaded from
+ * Product Hunt as their own badge is, so a visit to this page is told to no
+ * one. That is why it shows no count of votes.
+ */
+function ProductHuntLink() {
+  return (
+    <a className="lp-hunt" href={PRODUCT_HUNT_URL}>
+      <svg viewBox="0 0 40 40" width="32" height="32" aria-hidden="true">
+        <circle cx="20" cy="20" r="20" fill="#da552f" />
+        <path fill="#fff" d="M22.667 20H17v-6h5.667a3 3 0 0 1 0 6m0-10H13v20h4v-6h5.667a7 7 0 1 0 0-14" />
+      </svg>
+      <span className="lp-hunt-words">
+        {/* The space is for those who hear the two lines read as one. */}
+        <span className="lp-hunt-lead caption-3">Find us on </span>
+        <span className="lp-hunt-name body-1">Product Hunt</span>
+      </span>
+    </a>
+  );
+}
+
 /** The page a first-time visitor sees: what EditPDF does, and one way in. */
 export function Landing() {
   const root = useScrollReveal();
@@ -110,6 +132,7 @@ export function Landing() {
               Free and open source. No account, no watermark, no upload.{' '}
               <a href={REPOSITORY_URL}>Read the code on GitHub</a>
             </p>
+            <ProductHuntLink />
           </div>
           <figure className="lp-shot" data-reveal>
             <img
