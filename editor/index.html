@@ -3,7 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      The editor has a zoom of its own, which enlarges the pages and not the toolbar, so the browser's is held at
+      one. Left free to zoom in, an iPhone would enlarge the whole window on any line that is tapped to edit it, and
+      leave it there. Left free to zoom out, a phone would shrink the window to take in pages wider than itself, and
+      the toolbar with them: the pages are meant to scroll sideways under it.
+    -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0"
+    />
     <title>Editor | EditPDF</title>
     <meta
       name="description"

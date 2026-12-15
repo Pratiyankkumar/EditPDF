@@ -16,6 +16,11 @@ export interface DragHandlers {
 /** Gives up the drag in progress, if there is one. Only one thing is ever dragged at a time. */
 let giveUpCurrent: (() => void) | null = null;
 
+/** Gives up whatever is being dragged, as when a second finger comes down to pinch. */
+export function giveUpDrag(): void {
+  giveUpCurrent?.();
+}
+
 /** Swallows the click that follows a drag, so letting go does not also press whatever is under the pointer. */
 function swallowNextClick(): void {
   const swallow = (event: MouseEvent) => {

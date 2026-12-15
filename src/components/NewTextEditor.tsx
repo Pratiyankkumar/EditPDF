@@ -131,6 +131,8 @@ export function NewTextEditor({
         placeholder={pending ? undefined : PLACEHOLDER}
         spellCheck={false}
         autoComplete="off"
+        // What the key that adds the text says on a phone's keyboard.
+        enterKeyHint="done"
         onChange={(event) => onChange?.(event.target.value)}
         onKeyDown={handleKeyDown}
       />

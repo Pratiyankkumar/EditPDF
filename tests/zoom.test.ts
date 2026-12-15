@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitZoom, zoomIn, zoomOut, zoomPercent } from '../src/zoom.ts';
+import { fitZoom, pixelRatioFor, zoomIn, zoomLimits, zoomOut, zoomPercent } from '../src/zoom.ts';
 
 // A4 and US Letter pages, in PDF points.
 const A4 = { width: 595, height: 842 };
@@ -23,7 +23,48 @@ describe('fitZoom', () => {
   });
 
   it('does not shrink a page past the limit on a narrow screen', () => {
-    expect(fitZoom([A4], 200)).toBe(0.5);
+    expect(fitZoom([A4], 200)).toBe(0.4);
+  });
+
+  it('leaves a smaller margin on a phone, where there is little room to spare', () => {
+    // 390 - 32 pixels across 595 points.
+    expect(fitZoom([A4], 390)).toBeCloseTo(358 / 595);
+  });
+});
+
+describe('zoomLimits', () => {
+  it('lets two fingers go from the smallest level to the largest', () => {
+    const limits = zoomLimits([A4], 1280);
+    expect(zoomPercent(limits.smallest)).toBe(50);
+    expect(zoomPercent(limits.largest)).toBe(200);
+  });
+
+  it('goes out as far as the fitted page on a phone, where that is smaller than the smallest level', () => {
+    expect(zoomLimits([A4], 390).smallest).toBeCloseTo(358 / 595);
+  });
+});
+
+describe('pixelRatioFor', () => {
+  it('draws as finely as the screen shows, up to three pixels in one', () => {
+    expect(pixelRatioFor([A4], 1, 2)).toBe(2);
+    expect(pixelRatioFor([A4], 1, 4)).toBe(3);
+    expect(pixelRatioFor([A4], 1, 0.5)).toBe(1);
+  });
+
+  it('draws a page less finely when it would take more pixels than allowed', () => {
+    // An A4 page at twice its points is 1190 by 1684 CSS pixels, about two million.
+    const ratio = pixelRatioFor([A4], 2, 3, 8_000_000);
+    expect(ratio).toBeLessThan(3);
+    expect(595 * 2 * ratio * 842 * 2 * ratio).toBeCloseTo(8_000_000, -2);
+  });
+
+  it('goes by the largest page of the document', () => {
+    const poster = { width: 2000, height: 3000 };
+    expect(pixelRatioFor([A4, poster], 1, 3, 8_000_000)).toBeCloseTo(Math.sqrt(8_000_000 / 6_000_000));
+  });
+
+  it('never draws fewer pixels than the page has CSS pixels', () => {
+    expect(pixelRatioFor([{ width: 5000, height: 5000 }], 2, 3, 8_000_000)).toBe(1);
   });
 });
 
@@ -55,8 +96,8 @@ describe('zoomIn and zoomOut', () => {
   });
 
   it('can still zoom in from a fitted zoom below the smallest level', () => {
-    expect(zoomPercent(zoomIn(0.5))).toBe(50);
-    expect(zoomOut(0.5)).toBe(0.5);
+    expect(zoomPercent(zoomIn(0.4))).toBe(50);
+    expect(zoomOut(0.4)).toBe(0.4);
   });
 });
 

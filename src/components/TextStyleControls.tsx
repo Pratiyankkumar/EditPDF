@@ -7,6 +7,7 @@ import { STROKE_WIDTHS } from '../pdf/drawing.ts';
 import { HIGHLIGHT_COLORS, isDrawTool, type DrawnPick } from '../shapeTools.ts';
 import { TEXT_COLORS, TEXT_SIZES, type Tool } from '../textTools.ts';
 import { FontPicker } from './FontPicker.tsx';
+import { useScrollEdges } from './scrollEdges.ts';
 import { tip } from './tip.ts';
 
 interface Props {
@@ -136,8 +137,11 @@ export function TextStyleControls({
     // The field is taken away while the highlighter is in hand, and is another one when it comes back.
   }, [highlighting]);
 
+  // On a phone these have a row to themselves, which scrolls sideways and fades out at the side that has more.
+  const row = useScrollEdges<HTMLDivElement>();
+
   return (
-    <div className="text-style">
+    <div ref={row} className="text-style">
       <div
         className={fontOff ? 'text-style-part is-off' : 'text-style-part'}
         role="group"
