@@ -105,7 +105,7 @@ export const PROMISES: string[] = [
   'No account or email address',
   'No watermark on your file',
   'No upload to any server',
-  'No cookies or analytics',
+  'No cookies, and no record of who you are',
 ];
 
 export interface Question {

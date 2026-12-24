@@ -4,6 +4,7 @@ import {
   CheckIcon,
   CheckSquareIcon,
   CursorTextIcon,
+  DevicesIcon,
   GithubLogoIcon,
   HighlighterIcon,
   ImageIcon,
@@ -15,11 +16,12 @@ import {
   TextAaIcon,
   TextTIcon,
 } from '@phosphor-icons/react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import '../styles/base.css';
 import './landing.css';
 import { Logo } from '../components/Logo.tsx';
 import { EDITOR_URL } from '../links.ts';
+import { visitCount } from '../visits.ts';
 import {
   BENEFITS,
   FEATURES,
@@ -85,8 +87,8 @@ function StartLink() {
 
 /**
  * A way to the launch on Product Hunt. It is drawn here, not loaded from
- * Product Hunt as their own badge is, so a visit to this page is told to no
- * one. That is why it shows no count of votes.
+ * Product Hunt as their own badge is, so a visit to this page is not told to
+ * Product Hunt. That is why it shows no count of votes.
  */
 function ProductHuntLink() {
   return (
@@ -101,6 +103,41 @@ function ProductHuntLink() {
         <span className="lp-hunt-name body-1">Product Hunt</span>
       </span>
     </a>
+  );
+}
+
+/**
+ * How many times this page has been opened, as the counter has it. It keeps
+ * its place while the number is on its way, so the badge beside it does not
+ * jump, and goes when the counter does not answer.
+ */
+function VisitCount() {
+  // Not yet known while undefined; null when the counter does not say.
+  const [count, setCount] = useState<number | null>();
+  useEffect(() => {
+    let wanted = true;
+    void visitCount('/').then((found) => {
+      if (wanted) setCount(found);
+    });
+    return () => {
+      wanted = false;
+    };
+  }, []);
+  if (count === null) return null;
+  const waiting = count === undefined;
+  return (
+    <p className="lp-visits" data-waiting={waiting || undefined} aria-hidden={waiting || undefined}>
+      <span className="lp-visits-mark">
+        <DevicesIcon size={18} weight="bold" aria-hidden="true" />
+      </span>
+      <span className="lp-hunt-words">
+        {/* The space is for those who hear the two lines read as one. */}
+        <span className="lp-hunt-lead caption-3">Opened </span>
+        <span className="lp-visits-number body-1">
+          {(count ?? 0).toLocaleString('en')} {count === 1 ? 'time' : 'times'}
+        </span>
+      </span>
+    </p>
   );
 }
 
@@ -132,7 +169,10 @@ export function Landing() {
               Free and open source. No account, no watermark, no upload.{' '}
               <a href={REPOSITORY_URL}>Read the code on GitHub</a>
             </p>
-            <ProductHuntLink />
+            <div className="lp-hero-badges">
+              <ProductHuntLink />
+              <VisitCount />
+            </div>
           </div>
           <figure className="lp-shot" data-reveal>
             <img
@@ -223,7 +263,8 @@ export function Landing() {
               </h2>
               <p className="lp-section-lead body-3">
                 EditPDF is open source under the MIT licence. Every line that touches your file is public, so anyone
-                can check that nothing is uploaded and nothing is tracked.
+                can check that it is never uploaded. The site only counts how many times it is opened, with no cookies
+                and no record of who you are.
               </p>
               <a className="lp-button is-secondary button-md" href={REPOSITORY_URL}>
                 <GithubLogoIcon size={16} weight="bold" aria-hidden="true" />

@@ -42,7 +42,18 @@ npx vite preview --base /EditPDF/
 
 The build is also given the site's full address, in `SITE_ORIGIN`. With it, the build writes `sitemap.xml` (the list of pages, for search engines) and `robots.txt` (which says where that list is). Add a page to `PAGES` in `vite.config.ts` when the site gets one.
 
-`public/google050ade98bd565c8e.html` proves to Google Search Console that the site is ours. Search Console shows what people searched for to find the site. It reads nothing from visitors and puts nothing on the pages, so the site still has no cookies and no analytics. Leave the file where it is: Google checks for it now and then, and stops showing the figures if it is gone.
+`public/google050ade98bd565c8e.html` proves to Google Search Console that the site is ours. Search Console shows what people searched for to find the site. It reads nothing from visitors and puts nothing on the pages. Leave the file where it is: Google checks for it now and then, and stops showing the figures if it is gone.
+
+## Counting visits
+
+The site counts how many times it is opened, with [GoatCounter](https://www.goatcounter.com). The counter's address is `COUNTER_URL` in `src/visitNote.ts`, and the figures are read at that address by whoever holds the account.
+
+- Each page calls `countVisit` once when it opens. That sends one short note: the page, the page the visitor came from, what follows the `?` in the address, and the width of the screen. The note is sent from `src/visits.ts` and put into words in `src/visitNote.ts`. No script of GoatCounter's is loaded, and no cookie is set.
+- A copy of the site on `localhost` is not counted, and neither is a browser driven by a program, so running the site or its checks adds nothing to the figures.
+- The landing page shows how many times it has been opened, beside the Product Hunt badge. It asks the counter for the number (`visitCount`), which can be a few hours old. For the counter to answer, "Allow adding visitor counts on your website" must be on in the GoatCounter settings. When it does not answer, as in a browser that blocks counters, the badge is left out.
+- GoatCounter counts one visit for each page a device opens within eight hours. It is a count of visits, not of people, and the words on the page must not say more than that.
+
+To stop counting, take the two `countVisit` calls and the `VisitCount` badge away, and say so in the README and on the landing page.
 
 ## The pictures of the editor
 
