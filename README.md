@@ -27,9 +27,9 @@ There is no account, no watermark and nothing to install.
 
 ## Your file stays with you
 
-The editing happens inside your browser tab, using PDFium, the same engine Chrome uses to show PDFs. Nothing is sent to a server, so there is no copy of your document anywhere else. The file on your device is never changed either: you get a new file when you press download.
+The editing happens inside your browser tab, using PDFium, the same engine Chrome uses to show PDFs. Your file is not sent to any server, so there is no copy of your document anywhere else. The file on your device is never changed either: you get a new file when you press download.
 
-The site uses no cookies and no analytics.
+The site uses no cookies. It does count how many times it is opened, with [GoatCounter](https://www.goatcounter.com), an open source counter. Each time a page is opened, the counter is told which page it was, which page you came from and how wide your screen is, and it notes your browser, its language and your country. It does not keep your IP address, and it keeps nothing that says who you are. The number is shown on the landing page, and what is sent can be read in [`src/visits.ts`](src/visits.ts).
 
 ## It checks its own work
 
