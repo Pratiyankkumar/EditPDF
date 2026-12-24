@@ -3,7 +3,7 @@
 // without a browser.
 
 /** The site's counter at GoatCounter. */
-export const COUNTER_URL = 'https://editpdf.goatcounter.com';
+export const COUNTER_URL = 'https://pratiyank.goatcounter.com';
 
 /** The pages whose visits are counted, by the name the counter knows them by. */
 export type CountedPage = '/' | '/editor/';
